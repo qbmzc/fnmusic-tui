@@ -1,0 +1,142 @@
+package player
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+)
+
+type Event struct {
+	Event  string          `json:"event"`
+	Name   string          `json:"name"`
+	Data   json.RawMessage `json:"data"`
+	Reason string          `json:"reason"`
+	Error  string          `json:"error"`
+}
+type MPV struct {
+	cmd         *exec.Cmd
+	socket, dir string
+	events      net.Conn
+	Events      chan Event
+	done        chan error
+	stop        chan struct{}
+}
+
+func Start() (*MPV, error) {
+	binary, err := exec.LookPath("mpv")
+	if err != nil {
+		return nil, errors.New("未找到 mpv，请先安装 mpv")
+	}
+	dir, err := os.MkdirTemp("", "feiniu-mpv-")
+	if err != nil {
+		return nil, err
+	}
+	p := &MPV{dir: dir, socket: filepath.Join(dir, "ipc"), Events: make(chan Event, 64), done: make(chan error, 1), stop: make(chan struct{})}
+	p.cmd = exec.Command(binary, "--idle=yes", "--no-config", "--no-video", "--audio-display=no", "--no-terminal", "--input-ipc-server="+p.socket)
+	if err := p.cmd.Start(); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	go func() { p.done <- p.cmd.Wait() }()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		p.events, err = net.DialTimeout("unix", p.socket, 100*time.Millisecond)
+		if err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if err != nil {
+		p.Close()
+		return nil, fmt.Errorf("连接 mpv 失败: %w", err)
+	}
+	encoder := json.NewEncoder(p.events)
+	for i, name := range []string{"time-pos", "duration", "pause", "volume"} {
+		if err := encoder.Encode(map[string]any{"command": []any{"observe_property", i + 1, name}}); err != nil {
+			p.Close()
+			return nil, err
+		}
+	}
+	go func() {
+		defer close(p.Events)
+		scanner := bufio.NewScanner(p.events)
+		for scanner.Scan() {
+			var e Event
+			if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
+				continue
+			}
+			if e.Event != "" {
+				select {
+				case p.Events <- e:
+				case <-p.stop:
+					return
+				}
+			}
+		}
+	}()
+	return p, nil
+}
+
+func (p *MPV) Command(args ...any) error {
+	conn, err := net.DialTimeout("unix", p.socket, 2*time.Second)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		return err
+	}
+	if err := json.NewEncoder(conn).Encode(map[string]any{"command": args, "request_id": 1}); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(conn)
+	for {
+		var reply struct {
+			ID    int    `json:"request_id"`
+			Error string `json:"error"`
+		}
+		if err := decoder.Decode(&reply); err != nil {
+			return err
+		}
+		if reply.ID == 1 {
+			if reply.Error != "success" {
+				return fmt.Errorf("mpv: %s", reply.Error)
+			}
+			return nil
+		}
+	}
+}
+func (p *MPV) Play(address string, headers map[string]string) error {
+	fields := make([]string, 0, len(headers))
+	for k, v := range headers {
+		fields = append(fields, k+": "+v)
+	}
+	if err := p.Command("set_property", "http-header-fields", fields); err != nil {
+		return err
+	}
+	return p.Command("loadfile", address, "replace")
+}
+func (p *MPV) Close() {
+	close(p.stop)
+	if p.events != nil {
+		p.events.Close()
+	}
+	if p.cmd != nil && p.cmd.Process != nil {
+		if err := p.Command("quit"); err != nil {
+			_ = p.cmd.Process.Kill()
+		}
+		select {
+		case <-p.done:
+		case <-time.After(2 * time.Second):
+			_ = p.cmd.Process.Kill()
+			<-p.done
+		}
+	}
+	os.RemoveAll(p.dir)
+}
