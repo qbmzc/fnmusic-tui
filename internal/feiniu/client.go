@@ -41,6 +41,7 @@ type Track struct {
 	Duration  Number  `json:"duration"`
 	Album     Named   `json:"album"`
 	Artists   []Named `json:"artists"`
+	Favorite  bool    `json:"isFavorite"`
 	AudioSpec struct {
 		Format     string `json:"format"`
 		SampleRate Number `json:"sampleRate"`
@@ -149,8 +150,14 @@ func (c *Client) request(ctx context.Context, method, path string, data any, out
 	if err := json.NewDecoder(res.Body).Decode(&envelope); err != nil {
 		return fmt.Errorf("无法解析服务器响应: %w", err)
 	}
+	if envelope.Code == 120001 {
+		return errors.New("用户名或密码错误")
+	}
 	if envelope.Code != 0 {
 		return fmt.Errorf("飞牛接口错误 %d: %s", envelope.Code, envelope.Msg)
+	}
+	if out == nil {
+		return nil
 	}
 	return json.Unmarshal(envelope.Data, out)
 }
@@ -168,8 +175,12 @@ func (c *Client) Login(ctx context.Context, user, password, device string) (stri
 	}
 	return result.Token, nil
 }
+func pageParams(page, size int) url.Values {
+	return url.Values{"page": {strconv.Itoa(page)}, "size": {strconv.Itoa(size)}}
+}
+
 func (c *Client) Tracks(ctx context.Context, query string, page, size int) (Page, error) {
-	params := url.Values{"page": {strconv.Itoa(page)}, "size": {strconv.Itoa(size)}}
+	params := pageParams(page, size)
 	path := "/track/list"
 	if query != "" {
 		path = "/search/track"

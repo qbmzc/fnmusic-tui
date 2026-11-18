@@ -47,13 +47,27 @@ func run() error {
 	}
 	var api *feiniu.Client
 	var engine *player.MPV
+	var account config.Config
+	var resume config.ResumePoint
 	if !*demo {
 		c, err := config.Load(path)
 		if err != nil {
 			return err
 		}
 		if c.Token == "" {
-			return errors.New("请先运行: feiniu-tui login --server https://服务器地址 --user 用户名")
+			ok, err := loginForm(path, c)
+			if err != nil || !ok {
+				return err
+			}
+			c, err = config.Load(path)
+			if err != nil {
+				return err
+			}
+		}
+		account = c
+		resume, err = config.LoadResume(path, account)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "无法读取续播记录:", err)
 		}
 		api, err = feiniu.New(c.Server, c.Token)
 		if err != nil {
@@ -65,14 +79,22 @@ func run() error {
 		}
 		defer engine.Close()
 	}
-	model := ui.New(api, engine, *demo)
+	model := ui.New(api, engine, *demo).WithResume(resume)
 	if *snapshot {
 		updated, _ := model.Update(tea.WindowSizeMsg{Width: 110, Height: 30})
 		fmt.Println(updated.View().Content)
 		return nil
 	}
-	_, err = tea.NewProgram(model).Run()
-	return err
+	result, err := tea.NewProgram(model).Run()
+	if err != nil {
+		return err
+	}
+	if point, changed := result.(ui.Model).ResumePoint(); changed {
+		if err := config.SaveResume(path, account, point); err != nil {
+			return fmt.Errorf("无法保存续播记录: %w", err)
+		}
+	}
+	return nil
 }
 
 func login(path string, args []string) error {
@@ -85,19 +107,19 @@ func login(path string, args []string) error {
 		}
 		return err
 	}
-	if *server == "" || *user == "" {
-		return errors.New("用法: feiniu-tui login --server https://服务器地址 --user 用户名")
-	}
-	api, err := feiniu.New(*server, "")
-	if err != nil {
-		return err
-	}
 	c, err := config.Load(path)
 	if err != nil {
 		return err
 	}
-	if err := c.EnsureDeviceID(); err != nil {
+	if flags.NArg() != 0 {
+		return errors.New("用法: feiniu-tui login [--server URL --user USER]")
+	}
+	if *server == "" && *user == "" {
+		_, err := loginForm(path, c)
 		return err
+	}
+	if *server == "" || *user == "" {
+		return errors.New("--server 和 --user 需要一起提供")
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return errors.New("请在交互终端登录，以隐藏密码输入")
@@ -108,17 +130,43 @@ func login(path string, args []string) error {
 	if err != nil {
 		return err
 	}
-	token, err := api.Login(context.Background(), *user, string(password), c.DeviceID)
+	err = saveLogin(context.Background(), path, c, *server, *user, string(password))
 	clear(password)
 	if err != nil {
 		return err
 	}
-	c.Server = api.Server()
-	c.Username = *user
-	c.Token = token
-	if err := config.Save(path, c); err != nil {
+	fmt.Println("登录成功。运行 feiniu-tui 开始播放。")
+	return nil
+}
+
+func loginForm(path string, c config.Config) (bool, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return false, errors.New("请在交互终端运行 feiniu-tui 登录")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	model := ui.NewLogin(c.Server, c.Username, func(server, user, password string) error {
+		return saveLogin(ctx, path, c, server, user, password)
+	})
+	result, err := tea.NewProgram(model).Run()
+	if err != nil {
+		return false, err
+	}
+	return result.(ui.Login).Success, nil
+}
+
+func saveLogin(ctx context.Context, path string, c config.Config, server, user, password string) error {
+	api, err := feiniu.New(server, "")
+	if err != nil {
 		return err
 	}
-	fmt.Println("登录成功。会话已保存，运行 feiniu-tui 开始播放。")
-	return nil
+	if err := c.EnsureDeviceID(); err != nil {
+		return err
+	}
+	token, err := api.Login(ctx, user, password, c.DeviceID)
+	if err != nil {
+		return err
+	}
+	c.Server, c.Username, c.Token = api.Server(), user, token
+	return config.Save(path, c)
 }

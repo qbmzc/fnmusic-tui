@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -112,7 +113,14 @@ func (p *MPV) Command(args ...any) error {
 		}
 	}
 }
-func (p *MPV) Play(address string, headers map[string]string) error {
+func (p *MPV) Play(address string, headers map[string]string, startSeconds float64) error {
+	start := "none"
+	if startSeconds > 0 {
+		start = strconv.FormatFloat(startSeconds, 'f', 3, 64)
+	}
+	if err := p.Command("set_property", "options/start", start); err != nil {
+		return err
+	}
 	fields := make([]string, 0, len(headers))
 	for k, v := range headers {
 		fields = append(fields, k+": "+v)

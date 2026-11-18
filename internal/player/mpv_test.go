@@ -2,6 +2,7 @@ package player
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,14 +36,18 @@ func TestRealMPV(t *testing.T) {
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Play(file, nil); err != nil {
+	if err := p.Play(file, nil, 1.5); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.After(5 * time.Second)
 	for {
 		select {
 		case event := <-p.Events:
-			if event.Event == "file-loaded" {
+			var position float64
+			if event.Name == "time-pos" && json.Unmarshal(event.Data, &position) == nil && position > 0 {
+				if position < 1.5 || position > 2.25 {
+					t.Fatalf("mpv started at %.3f, want about 1.5", position)
+				}
 				if err := p.Command("set_property", "pause", true); err != nil {
 					t.Fatal(err)
 				}
@@ -52,7 +57,25 @@ func TestRealMPV(t *testing.T) {
 				if err := p.Command("set_property", "volume", 50); err != nil {
 					t.Fatal(err)
 				}
-				return
+				if err := p.Play(file, nil, 0); err != nil {
+					t.Fatal(err)
+				}
+				for {
+					select {
+					case event := <-p.Events:
+						var position float64
+						if event.Name == "time-pos" && json.Unmarshal(event.Data, &position) == nil && position > 0 && position < 0.5 {
+							return
+						}
+						if event.Event == "file-loaded" {
+							if err := p.Command("set_property", "pause", false); err != nil {
+								t.Fatal(err)
+							}
+						}
+					case <-deadline:
+						t.Fatal("normal playback did not restart from the beginning")
+					}
+				}
 			}
 		case <-deadline:
 			t.Fatal("real mpv did not load WAV")

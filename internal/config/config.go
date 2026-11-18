@@ -49,7 +49,11 @@ func (c *Config) EnsureDeviceID() error {
 }
 
 func Save(path string, c Config) error {
-	data, err := json.MarshalIndent(c, "", "  ")
+	return writeJSON(path, c)
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
