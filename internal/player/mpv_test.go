@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -80,5 +81,54 @@ func TestRealMPV(t *testing.T) {
 		case <-deadline:
 			t.Fatal("real mpv did not load WAV")
 		}
+	}
+}
+
+func TestMacMediaKeyBindings(t *testing.T) {
+	if runtime.GOOS != "darwin" || os.Getenv("FEINIU_MPV_TEST") != "1" {
+		t.Skip("requires macOS and installed mpv")
+	}
+	p, err := Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	wait := func(match func(Event) bool) {
+		t.Helper()
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case event, ok := <-p.Events:
+				if !ok {
+					t.Fatal("mpv exited without sending the expected event")
+				}
+				if match(event) {
+					return
+				}
+			case <-timer.C:
+				t.Fatal("no matching event from mpv")
+			}
+		}
+	}
+	wait(func(e Event) bool { return e.Name == "pause" && string(e.Data) == "false" })
+
+	for _, step := range []struct {
+		key    string
+		offset int
+	}{{"NEXT", 1}, {"PREV", -1}} {
+		if err := p.Command("keypress", step.key); err != nil {
+			t.Fatal(err)
+		}
+		wait(func(e Event) bool { return e.MediaSkip() == step.offset })
+	}
+	for _, step := range []struct{ key, paused string }{
+		{"PAUSEONLY", "true"}, {"PLAYONLY", "false"}, {"PLAY", "true"}, {"PLAY", "false"},
+	} {
+		if err := p.Command("keypress", step.key); err != nil {
+			t.Fatal(err)
+		}
+		wait(func(e Event) bool { return e.Name == "pause" && string(e.Data) == step.paused })
 	}
 }

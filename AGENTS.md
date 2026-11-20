@@ -2,7 +2,7 @@
 
 - 独立 Go 项目，基于 FeiNiuMusic 的接口协议实现；不要修改 Flutter 仓库。
 - 首版 macOS/Linux；Go + Bubble Tea v2 + Lip Gloss v2，外部 mpv 进程通过 Unix socket JSON IPC 控制。
-- 当前页歌曲构成播放队列；分页/搜索不会替换正在播放的队列，按 Enter 开始新的队列。
+- 按 Enter 从所选歌曲建立队列。顺序播放和手动切歌可从播放来源跨页，翻页或搜索只改变浏览列表。
 - `go fmt ./...`、`go vet ./...`、`go test ./...`、`go build -o bin/feiniu-tui ./cmd/feiniu-tui`。
 - mpv 集成测试：`FEINIU_MPV_TEST=1 go test ./internal/player -v`，使用生成的静音 WAV 和真实 mpv。
 - `go run ./cmd/feiniu-tui --demo` 可检查界面；demo 无音频输出，不代表服务端联调通过。

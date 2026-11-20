@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -27,6 +28,7 @@ type tracksMsg struct {
 type playedMsg struct {
 	index int
 	queue []feiniu.Track
+	page  playbackPage
 	err   error
 }
 type commandMsg struct{ err error }
@@ -45,13 +47,15 @@ type Model struct {
 	playlist                                 feiniu.Playlist
 	playlists                                []feiniu.Playlist
 	showLyrics, lyricLoading, savingFavorite bool
+	showHelp                                 bool
 	lyrics                                   []lyricLine
 	lyricErr                                 error
-	lyricScroll                              int
+	lyricScroll, helpScroll                  int
 	total, page, cursor, width, height       int
 	query, input, status                     string
 	searching, loading, busy, paused         bool
 	queue                                    []feiniu.Track
+	queuePage                                playbackPage
 	current, mode                            int
 	position, duration, volume               float64
 	recordPlayback                           bool
@@ -92,30 +96,14 @@ func (m Model) command(args ...any) tea.Cmd {
 	}
 	return func() tea.Msg { return commandMsg{m.engine.Command(args...)} }
 }
-func (m *Model) play(queue []feiniu.Track, index int, startSeconds float64) tea.Cmd {
-	if m.demo {
-		m.status = "演示模式 · 真实播放请先 login"
-		return nil
-	}
-	if m.busy || index < 0 || index >= len(queue) {
-		return nil
-	}
-	m.busy = true
-	m.status = "正在打开音频…"
-	track := queue[index]
-	return func() tea.Msg {
-		address, headers, err := m.api.Stream(context.Background(), track.GUID)
-		if err == nil {
-			err = m.engine.Play(address, headers, startSeconds)
-		}
-		return playedMsg{index, queue, err}
-	}
-}
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		if m.showHelp {
+			m.helpScroll = min(m.helpScroll, m.helpMaxScroll())
+		}
 	case tracksMsg:
 		m.loading = false
 		if msg.err != nil {
@@ -124,6 +112,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.tracks, m.playlists, m.total = msg.tracks, msg.playlists, msg.total
 		m.cursor = 0
+		if m.page == m.queuePage.number {
+			m.followPlayback()
+		}
 		m.status = "曲库已就绪"
 	case favoriteMsg:
 		cmd := m.applyFavorite(msg)
@@ -138,7 +129,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = msg.err.Error()
 			break
 		}
-		m.current, m.queue = msg.index, msg.queue
+		m.current, m.queue, m.queuePage = msg.index, msg.queue, msg.page
+		m.followPlayback()
 		m.position = 0
 		m.recordPlayback = true
 		m.duration = float64(m.queue[m.current].Duration) / 1000
@@ -161,6 +153,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		e := msg.event
+		if offset := e.MediaSkip(); offset != 0 {
+			cmd := m.skip(offset)
+			return m, tea.Batch(cmd, m.waitEvent())
+		}
 		if e.Event == "property-change" && string(e.Data) != "null" {
 			switch e.Name {
 			case "time-pos":
@@ -198,12 +194,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.mode == 2 {
 					next = rand.IntN(len(m.queue))
 				}
-				if next >= len(m.queue) {
-					m.status = "当前队列已播放完毕"
-				} else {
-					cmd := m.play(m.queue, next, 0)
+				if cmd := m.advancePlayback(next); cmd != nil {
 					return m, tea.Batch(cmd, m.waitEvent())
 				}
+				m.status = "当前队列已播放完毕"
 			}
 			if e.Reason == "error" {
 				m.status = "音频播放失败: " + e.Error
@@ -225,53 +219,61 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "q":
 			return m, tea.Quit
+		case "?":
+			m.showHelp = !m.showHelp
+			m.helpScroll = 0
 		case "c":
-			if m.current < 0 && m.resume.Available() {
-				cmd := m.play([]feiniu.Track{m.resume.Track}, 0, m.resume.Seconds)
+			if !m.showHelp && m.current < 0 && m.resume.Available() {
+				cmd := m.play([]feiniu.Track{m.resume.Track}, playbackPage{}, 0, m.resume.Seconds)
 				return m, cmd
 			}
 		case "l":
-			m.showLyrics = !m.showLyrics
+			if !m.showHelp {
+				m.showLyrics = !m.showLyrics
+			}
 		case "f":
-			cmd := m.toggleFavorite()
-			return m, cmd
+			if !m.showHelp {
+				cmd := m.toggleFavorite()
+				return m, cmd
+			}
 		case "1", "2", "3", "4":
-			if !m.loading && !m.savingFavorite {
+			if !m.showHelp && !m.loading && !m.savingFavorite {
 				view := map[string]libraryView{"1": allSongs, "2": favoriteSongs, "3": playlists, "4": recentSongs}[key]
 				return m.openLibrary(view, feiniu.Playlist{})
 			}
 		case "up", "k":
-			if m.showLyrics {
+			if m.showHelp {
+				m.helpScroll = max(0, m.helpScroll-1)
+			} else if m.showLyrics {
 				m.lyricScroll = max(0, m.lyricScroll-1)
 			} else if m.cursor > 0 {
 				m.cursor--
 			}
 		case "down", "j":
-			if m.showLyrics {
+			if m.showHelp {
+				m.helpScroll = min(m.helpMaxScroll(), m.helpScroll+1)
+			} else if m.showLyrics {
 				m.lyricScroll = min(max(0, len(m.lyrics)-1), m.lyricScroll+1)
 			} else if m.cursor < m.itemCount()-1 {
 				m.cursor++
 			}
 		case "enter":
-			if !m.showLyrics && !m.loading && !m.savingFavorite && m.itemCount() > 0 {
+			if !m.showHelp && !m.showLyrics && !m.loading && !m.savingFavorite && m.itemCount() > 0 {
 				if m.library == playlists {
 					return m.openLibrary(playlistSongs, m.playlists[m.cursor])
 				}
-				cmd := m.play(m.tracks, m.cursor, 0)
+				page := playbackPage{source: m.trackSource(), number: m.page, total: m.total}
+				cmd := m.play(slices.Clone(m.tracks), page, m.cursor, 0)
 				return m, cmd
 			}
 		case "space":
 			return m, m.command("cycle", "pause")
 		case "n":
-			if !m.savingFavorite {
-				cmd := m.play(m.queue, m.current+1, 0)
-				return m, cmd
-			}
+			cmd := m.skip(1)
+			return m, cmd
 		case "p":
-			if !m.savingFavorite {
-				cmd := m.play(m.queue, m.current-1, 0)
-				return m, cmd
-			}
+			cmd := m.skip(-1)
+			return m, cmd
 		case "left":
 			return m, m.command("seek", -5, "relative")
 		case "right":
@@ -283,13 +285,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			m.mode = (m.mode + 1) % 3
 		case "/":
-			if !m.loading && !m.savingFavorite {
+			if !m.showHelp && !m.loading && !m.savingFavorite {
 				m.showLyrics = false
 				m.searching = true
 				m.input = m.query
 				m.status = "输入关键词，Enter 搜索，Esc 取消"
 			}
 		case "esc":
+			if m.showHelp {
+				m.showHelp = false
+				m.helpScroll = 0
+				break
+			}
 			if m.showLyrics {
 				m.showLyrics = false
 				break
@@ -301,12 +308,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.openLibrary(allSongs, feiniu.Playlist{})
 			}
 		case "]", "pgdown":
+			if m.showHelp {
+				m.helpScroll = min(m.helpMaxScroll(), m.helpScroll+max(1, m.height-14))
+				break
+			}
 			if !m.showLyrics && !m.loading && !m.savingFavorite && m.page*pageSize < m.total {
 				m.page++
 				cmd := m.load()
 				return m, cmd
 			}
 		case "[", "pgup":
+			if m.showHelp {
+				m.helpScroll = max(0, m.helpScroll-max(1, m.height-14))
+				break
+			}
 			if !m.showLyrics && !m.loading && !m.savingFavorite && m.page > 1 {
 				m.page--
 				cmd := m.load()
@@ -369,7 +384,13 @@ func (m Model) View() tea.View {
 	if m.demo {
 		head += "  [DEMO]"
 	}
-	header := accent.Render(cell(head, w-14)) + muted.Render(cell(map[bool]string{false: "曲库浏览", true: "歌词播放"}[m.showLyrics], 14))
+	modeLabel := "曲库浏览"
+	if m.showHelp {
+		modeLabel = "快捷键帮助"
+	} else if m.showLyrics {
+		modeLabel = "歌词播放"
+	}
+	header := accent.Render(cell(head, w-14)) + muted.Render(cell(modeLabel, 14))
 	search := "/ 搜索歌曲、歌手    [ ] 翻页"
 	if m.searching {
 		search = "/ " + m.input + "▏"
@@ -382,7 +403,9 @@ func (m Model) View() tea.View {
 	} else if w >= 78 {
 		sideWidth = 17
 	}
-	if m.showLyrics {
+	if m.showHelp {
+		sideWidth, rightWidth = 0, 0
+	} else if m.showLyrics {
 		sideWidth, rightWidth = 0, 0
 		if w >= 90 {
 			rightWidth = 27
@@ -391,7 +414,9 @@ func (m Model) View() tea.View {
 	mainWidth := w - sideWidth - rightWidth
 	listWidth := mainWidth - 2
 	var rows []string
-	if m.showLyrics {
+	if m.showHelp {
+		rows = m.helpRows(listWidth, bodyHeight, accent.Render, muted.Render)
+	} else if m.showLyrics {
 		rows = m.lyricRows(listWidth, bodyHeight)
 	} else {
 		rows = m.libraryRows(listWidth, bodyHeight, search, selected.Render, muted.Render, accent.Render)
@@ -402,7 +427,7 @@ func (m Model) View() tea.View {
 	main := lipgloss.NewStyle().Width(mainWidth).Padding(0, 1).Render(strings.Join(rows, "\n"))
 	panels := []string{}
 	if sideWidth > 0 {
-		nav := []string{"音乐库", "", "1 所有歌曲", "2 我的收藏", "3 我的歌单", "4 最近播放", "", "l 歌词", "f 收藏 / 取消", "/ 搜索", "", "n / p 切歌", "r 播放模式"}
+		nav := []string{"音乐库", "", "1 所有歌曲", "2 我的收藏", "3 我的歌单", "4 最近播放", "", "l 歌词", "f 收藏 / 取消", "/ 搜索", "", "n / p 切歌", "+ / - 音量", "r 播放模式", "? 快捷键"}
 		if !m.showLyrics {
 			view := m.library
 			if view == playlistSongs {
@@ -438,6 +463,8 @@ func (m Model) View() tea.View {
 				for i := m.current + 1; i < len(m.queue) && i < m.current+5; i++ {
 					now = append(now, m.queue[i].Title)
 				}
+			} else if m.queuePage.hasNext() && m.mode == 0 {
+				now = append(now, "", "接下来 · 第 "+fmt.Sprint(m.queuePage.number+1)+" 页")
 			}
 		} else {
 			now = append(now, "", "选择歌曲后按 Enter")
@@ -474,19 +501,32 @@ func (m Model) View() tea.View {
 		filled = min(barWidth, int(float64(barWidth)*m.position/m.duration))
 	}
 	progress := clock(m.position) + " " + accent.Render(strings.Repeat("━", max(0, filled))) + muted.Render(strings.Repeat("─", max(0, barWidth-filled))) + " " + clock(m.duration)
-	help := "↑↓ 选择  Enter 打开  1–4 曲库  l 歌词  f 收藏  / 搜索  q 退出"
-	if m.showLyrics {
-		help = "l/Esc 返回  ←→ 跳转  Space 暂停  n/p 切歌  f 收藏  q 退出"
+	var help string
+	switch {
+	case m.showHelp:
+		help = "?/Esc 返回  q 退出"
+		if m.helpMaxScroll() > 0 {
+			help = "?/Esc 返回  ↑↓ 滚动  q 退出"
+		}
+	case m.showLyrics:
 		if len(m.lyrics) > 0 && m.lyrics[0].ms < 0 {
-			help = "l/Esc 返回  ↑↓ 滚动  ←→ 跳转  Space 暂停"
+			help = "l/Esc 返回  ↑↓ 滚动  ←→ 跳转  Space 暂停  +/- 音量  ? 快捷键"
+			if w < 62 {
+				help = "l/Esc 返回  ↑↓ 滚动  +/- 音量  ? 快捷键"
+			}
+		} else if w < 54 {
+			help = "l/Esc 返回  Space 暂停  +/- 音量  ? 快捷键"
+		} else if w < 76 {
+			help = "l/Esc 返回  ←→ 跳转  Space 暂停  +/- 音量  ? 快捷键"
+		} else {
+			help = "l/Esc 返回  ←→ 跳转  Space 暂停  n/p 切歌  +/- 音量  ? 快捷键  q 退出"
 		}
-		if w < 60 && (len(m.lyrics) == 0 || m.lyrics[0].ms >= 0) {
-			help = "l/Esc 返回  ←→ 跳转  Space 暂停  n/p 切歌"
-		}
-	}
-	if w < 80 && !m.showLyrics {
-		help = "1 曲库  2 收藏  3 歌单  4 最近播放"
-		help += "\n↑↓ 选择  Enter 打开  l 歌词  f 收藏"
+	case w < 80:
+		help = "1 曲库  2 收藏  3 歌单  4 最近  ? 快捷键\n↑↓ 选择  Enter 打开  l 歌词  +/- 音量"
+	case w < 84:
+		help = "↑↓ 选择  Enter 打开  l 歌词  f 收藏  / 搜索  +/- 音量  ? 快捷键  q 退出"
+	default:
+		help = "↑↓ 选择  Enter 打开  1–4 曲库  l 歌词  f 收藏  / 搜索  +/- 音量  ? 快捷键  q 退出"
 	}
 	status := m.status
 	if m.current < 0 && !m.busy && m.resume.Available() {

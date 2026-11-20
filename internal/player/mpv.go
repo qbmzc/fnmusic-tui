@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 )
@@ -19,7 +20,33 @@ type Event struct {
 	Data   json.RawMessage `json:"data"`
 	Reason string          `json:"reason"`
 	Error  string          `json:"error"`
+	Args   []string        `json:"args"`
 }
+
+// MediaSkip returns the queue offset requested by macOS through mpv.
+func (e Event) MediaSkip() int {
+	if e.Event != "client-message" || len(e.Args) != 2 || e.Args[0] != "feiniu-media" {
+		return 0
+	}
+	switch e.Args[1] {
+	case "next":
+		return 1
+	case "previous":
+		return -1
+	default:
+		return 0
+	}
+}
+
+const macMediaBindings = `NEXT script-message feiniu-media next
+PREV script-message feiniu-media previous
+PLAY cycle pause
+PLAYPAUSE cycle pause
+PLAYONLY set pause no
+PAUSE set pause yes
+PAUSEONLY set pause yes
+`
+
 type MPV struct {
 	cmd         *exec.Cmd
 	socket, dir string
@@ -39,7 +66,16 @@ func Start() (*MPV, error) {
 		return nil, err
 	}
 	p := &MPV{dir: dir, socket: filepath.Join(dir, "ipc"), Events: make(chan Event, 64), done: make(chan error, 1), stop: make(chan struct{})}
-	p.cmd = exec.Command(binary, "--idle=yes", "--no-config", "--no-video", "--audio-display=no", "--no-terminal", "--input-ipc-server="+p.socket)
+	args := []string{"--idle=yes", "--no-config", "--no-video", "--audio-display=no", "--no-terminal", "--input-ipc-server=" + p.socket}
+	if runtime.GOOS == "darwin" {
+		inputConf := filepath.Join(dir, "input.conf")
+		if err := os.WriteFile(inputConf, []byte(macMediaBindings), 0600); err != nil {
+			os.RemoveAll(dir)
+			return nil, err
+		}
+		args = append(args, "--input-media-keys=yes", "--input-conf="+inputConf)
+	}
+	p.cmd = exec.Command(binary, args...)
 	if err := p.cmd.Start(); err != nil {
 		os.RemoveAll(dir)
 		return nil, err

@@ -22,6 +22,33 @@ const (
 
 const pageSize = 50
 
+type trackSource struct {
+	view         libraryView
+	query        string
+	playlistGUID string
+}
+
+func (m Model) trackSource() trackSource {
+	source := trackSource{view: m.library, query: m.query}
+	if m.library == playlistSongs {
+		source.playlistGUID = m.playlist.GUID
+	}
+	return source
+}
+
+func (s trackSource) fetch(ctx context.Context, api *feiniu.Client, page int) (feiniu.Page, error) {
+	switch s.view {
+	case recentSongs:
+		return api.PlayHistory(ctx, page, pageSize)
+	case favoriteSongs:
+		return api.Favorites(ctx, page, pageSize)
+	case playlistSongs:
+		return api.PlaylistTracks(ctx, s.playlistGUID, page, pageSize)
+	default:
+		return api.Tracks(ctx, s.query, page, pageSize)
+	}
+}
+
 type favoriteMsg struct {
 	guid     string
 	favorite bool
@@ -31,7 +58,10 @@ type favoriteMsg struct {
 func (m Model) openLibrary(view libraryView, playlist feiniu.Playlist) (tea.Model, tea.Cmd) {
 	m.library, m.playlist = view, playlist
 	m.query, m.page, m.cursor = "", 1, 0
-	m.showLyrics = false
+	m.showLyrics, m.showHelp = false, false
+	if m.queuePage.number > 0 && m.trackSource() == m.queuePage.source {
+		m.page = m.queuePage.number
+	}
 	cmd := m.load()
 	return m, cmd
 }
@@ -97,23 +127,12 @@ func (m *Model) load() tea.Cmd {
 func (m Model) fetch() tea.Cmd {
 	return func() tea.Msg {
 		ctx := context.Background()
-		switch m.library {
-		case playlists:
+		if m.library == playlists {
 			p, err := m.api.Playlists(ctx, m.page, pageSize)
 			return tracksMsg{playlists: p.List, total: int(p.Total), err: err}
-		case recentSongs:
-			p, err := m.api.PlayHistory(ctx, m.page, pageSize)
-			return tracksMsg{tracks: p.List, total: int(p.Total), err: err}
-		case favoriteSongs:
-			p, err := m.api.Favorites(ctx, m.page, pageSize)
-			return tracksMsg{tracks: p.List, total: int(p.Total), err: err}
-		case playlistSongs:
-			p, err := m.api.PlaylistTracks(ctx, m.playlist.GUID, m.page, pageSize)
-			return tracksMsg{tracks: p.List, total: int(p.Total), err: err}
-		default:
-			p, err := m.api.Tracks(ctx, m.query, m.page, pageSize)
-			return tracksMsg{tracks: p.List, total: int(p.Total), err: err}
 		}
+		p, err := m.trackSource().fetch(ctx, m.api, m.page)
+		return tracksMsg{tracks: p.List, total: int(p.Total), err: err}
 	}
 }
 
