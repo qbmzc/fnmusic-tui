@@ -20,7 +20,7 @@ func Path() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "feiniu-tui", "session.json"), nil
+	return filepath.Join(dir, "fnmusic-tui", "session.json"), nil
 }
 
 func Load(path string) (Config, error) {

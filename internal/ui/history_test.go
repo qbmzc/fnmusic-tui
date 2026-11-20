@@ -12,8 +12,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"feiniu-tui/internal/feiniu"
-	"feiniu-tui/internal/player"
+	"fnmusic-tui/internal/feiniu"
+	"fnmusic-tui/internal/player"
 )
 
 func TestPlaybackHistoryReportsOnceAndLoadsRecentTracks(t *testing.T) {

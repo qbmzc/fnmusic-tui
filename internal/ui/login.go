@@ -142,7 +142,7 @@ func (m Login) View() tea.View {
 	accent := lipgloss.NewStyle().Foreground(lipgloss.Color("#80d7bd"))
 	help := "Tab 切换 · Enter 下一项 / 登录"
 	hints := [3]string{"https://nas.example.com", "飞牛账号", "输入密码"}
-	rows := []string{accent.Render("FeiNiu TUI / 登录"), ""}
+	rows := []string{accent.Render("fnmusic-tui / 登录"), ""}
 	for i, value := range m.fields {
 		if i == 2 {
 			value = strings.Repeat("•", len([]rune(value)))
@@ -180,6 +180,6 @@ func (m Login) View() tea.View {
 	rows = append(rows, submit, "", strings.TrimRight(cell(help, w), " "), strings.TrimRight(cell(status, w), " "))
 	v := tea.NewView(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, strings.Join(rows, "\n")))
 	v.AltScreen = true
-	v.WindowTitle = "FeiNiu TUI · 登录"
+	v.WindowTitle = "fnmusic-tui · 登录"
 	return v
 }

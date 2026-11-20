@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"feiniu-tui/internal/feiniu"
+	"fnmusic-tui/internal/feiniu"
 )
 
 type ResumePoint struct {

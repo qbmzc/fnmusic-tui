@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"feiniu-tui/internal/feiniu"
+	"fnmusic-tui/internal/feiniu"
 )
 
 func TestResumePersistsForTheSameAccount(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feiniu-tui", "session.json")
+	path := filepath.Join(t.TempDir(), "fnmusic-tui", "session.json")
 	account := Config{Server: "https://nas.example.test", Username: "listener", Token: "test-token"}
 	point := ResumePoint{Track: feiniu.Track{GUID: "song-1", Title: "晚风"}, Seconds: 73.5}
 	if err := SaveResume(path, account, point); err != nil {

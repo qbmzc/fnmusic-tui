@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"feiniu-tui/internal/player"
+	"fnmusic-tui/internal/player"
 )
 
 func TestLoginMaskedInputAndRetry(t *testing.T) {

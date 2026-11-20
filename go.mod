@@ -1,4 +1,4 @@
-module feiniu-tui
+module fnmusic-tui
 
 go 1.26.0
 

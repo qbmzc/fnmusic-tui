@@ -1,15 +1,15 @@
 version: 2
 
-project_name: feiniu-tui
+project_name: fnmusic-tui
 
 before:
   hooks:
     - go mod tidy
 
 builds:
-  - id: feiniu-tui
-    main: ./cmd/feiniu-tui
-    binary: feiniu-tui
+  - id: fnmusic-tui
+    main: ./cmd/fnmusic-tui
+    binary: fnmusic-tui
     env:
       - CGO_ENABLED=0
     goos:
@@ -41,18 +41,18 @@ changelog:
       - "^chore:"
 
 homebrew_casks:
-  - name: feiniu-tui
+  - name: fnmusic-tui
     ids:
       - default
     binaries:
-      - feiniu-tui
+      - fnmusic-tui
     repository:
       owner: qbmzc
       name: homebrew-tap
       branch: main
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     directory: Casks
-    homepage: "https://github.com/qbmzc/feiniu-tui"
+    homepage: "https://github.com/qbmzc/fnmusic-tui"
     description: "Terminal music player for FeiNiu Music"
     dependencies:
       - formula: mpv
@@ -60,6 +60,6 @@ homebrew_casks:
       post:
         install_steps: |
           on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/feiniu-tui"]
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/fnmusic-tui"]
           end
     skip_upload: auto

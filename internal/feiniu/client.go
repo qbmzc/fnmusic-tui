@@ -137,7 +137,7 @@ func (c *Client) request(ctx context.Context, method, path string, data any, out
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusUnauthorized {
-		return errors.New("登录已失效，请运行 feiniu-tui login")
+		return errors.New("登录已失效，请运行 fnmusic-tui login")
 	}
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("服务器返回 HTTP %d", res.StatusCode)

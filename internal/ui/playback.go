@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"feiniu-tui/internal/feiniu"
+	"fnmusic-tui/internal/feiniu"
 )
 
 type playbackPage struct {

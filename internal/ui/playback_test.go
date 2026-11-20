@@ -16,8 +16,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"feiniu-tui/internal/feiniu"
-	"feiniu-tui/internal/player"
+	"fnmusic-tui/internal/feiniu"
+	"fnmusic-tui/internal/player"
 )
 
 func TestFollowPlaybackScrollsToCurrentTrack(t *testing.T) {

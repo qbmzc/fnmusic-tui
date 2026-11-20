@@ -32,7 +32,7 @@ jobs:
         run: go test -race ./...
 
       - name: Build
-        run: go build -o bin/feiniu-tui ./cmd/feiniu-tui
+        run: go build -o bin/fnmusic-tui ./cmd/fnmusic-tui
 
       - name: Check GoReleaser config
         uses: goreleaser/goreleaser-action@v7

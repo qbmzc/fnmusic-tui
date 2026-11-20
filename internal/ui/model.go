@@ -14,9 +14,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"feiniu-tui/internal/config"
-	"feiniu-tui/internal/feiniu"
-	"feiniu-tui/internal/player"
+	"fnmusic-tui/internal/config"
+	"fnmusic-tui/internal/feiniu"
+	"fnmusic-tui/internal/player"
 )
 
 type tracksMsg struct {
@@ -380,7 +380,7 @@ func (m Model) View() tea.View {
 	muted := lipgloss.NewStyle().Foreground(lipgloss.Color("#94a3b8"))
 	selected := lipgloss.NewStyle().Foreground(lipgloss.Color("#b5f3df")).Background(lipgloss.Color("#203c38"))
 	line := muted.Render(strings.Repeat("─", w))
-	head := "▥ feiniu / tui"
+	head := "▥ fnmusic / tui"
 	if m.demo {
 		head += "  [DEMO]"
 	}
@@ -535,7 +535,7 @@ func (m Model) View() tea.View {
 	content := strings.Join([]string{header, line, lipgloss.JoinHorizontal(lipgloss.Top, panels...), line, info, progress, line, muted.Render(help), accent.Render(cell(status, w))}, "\n")
 	v := tea.NewView(content)
 	v.AltScreen = true
-	v.WindowTitle = "FeiNiu TUI"
+	v.WindowTitle = "fnmusic-tui"
 	return v
 }
 

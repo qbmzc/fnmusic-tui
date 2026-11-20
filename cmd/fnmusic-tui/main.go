@@ -10,10 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
 
-	"feiniu-tui/internal/config"
-	"feiniu-tui/internal/feiniu"
-	"feiniu-tui/internal/player"
-	"feiniu-tui/internal/ui"
+	"fnmusic-tui/internal/config"
+	"fnmusic-tui/internal/feiniu"
+	"fnmusic-tui/internal/player"
+	"fnmusic-tui/internal/ui"
 )
 
 var (
@@ -24,12 +24,12 @@ var (
 
 func versionText() string {
 	if commit != "" && date != "" {
-		return fmt.Sprintf("feiniu-tui %s (%s, %s)", version, commit, date)
+		return fmt.Sprintf("fnmusic-tui %s (%s, %s)", version, commit, date)
 	}
 	if commit != "" {
-		return fmt.Sprintf("feiniu-tui %s (%s)", version, commit)
+		return fmt.Sprintf("fnmusic-tui %s (%s)", version, commit)
 	}
-	return "feiniu-tui " + version
+	return "fnmusic-tui " + version
 }
 
 func main() {
@@ -46,7 +46,7 @@ func run() error {
 		}
 		return login(path, os.Args[2:])
 	}
-	flags := flag.NewFlagSet("feiniu-tui", flag.ContinueOnError)
+	flags := flag.NewFlagSet("fnmusic-tui", flag.ContinueOnError)
 	demo := flags.Bool("demo", false, "使用示例曲库，无音频输出")
 	snapshot := flags.Bool("snapshot", false, "输出一帧界面后退出（配合 --demo）")
 	showVersion := flags.Bool("version", false, "显示版本信息")
@@ -61,7 +61,7 @@ func run() error {
 		return nil
 	}
 	if flags.NArg() > 0 {
-		return errors.New("用法: feiniu-tui [--demo] [--version] 或 feiniu-tui login --server URL --user USER")
+		return errors.New("用法: fnmusic-tui [--demo] [--version] 或 fnmusic-tui login --server URL --user USER")
 	}
 	if *snapshot && !*demo {
 		return errors.New("--snapshot 需要配合 --demo")
@@ -141,7 +141,7 @@ func login(path string, args []string) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("用法: feiniu-tui login [--server URL --user USER]")
+		return errors.New("用法: fnmusic-tui login [--server URL --user USER]")
 	}
 	if *server == "" && *user == "" {
 		_, err := loginForm(path, c)
@@ -164,13 +164,13 @@ func login(path string, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("登录成功。运行 feiniu-tui 开始播放。")
+	fmt.Println("登录成功。运行 fnmusic-tui 开始播放。")
 	return nil
 }
 
 func loginForm(path string, c config.Config) (bool, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return false, errors.New("请在交互终端运行 feiniu-tui 登录")
+		return false, errors.New("请在交互终端运行 fnmusic-tui 登录")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
