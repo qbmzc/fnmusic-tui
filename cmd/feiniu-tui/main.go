@@ -16,6 +16,22 @@ import (
 	"feiniu-tui/internal/ui"
 )
 
+var (
+	version = "dev"
+	commit  = ""
+	date    = ""
+)
+
+func versionText() string {
+	if commit != "" && date != "" {
+		return fmt.Sprintf("feiniu-tui %s (%s, %s)", version, commit, date)
+	}
+	if commit != "" {
+		return fmt.Sprintf("feiniu-tui %s (%s)", version, commit)
+	}
+	return "feiniu-tui " + version
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -23,27 +39,40 @@ func main() {
 	}
 }
 func run() error {
-	path, err := config.Path()
-	if err != nil {
-		return err
-	}
 	if len(os.Args) > 1 && os.Args[1] == "login" {
+		path, err := config.Path()
+		if err != nil {
+			return err
+		}
 		return login(path, os.Args[2:])
 	}
 	flags := flag.NewFlagSet("feiniu-tui", flag.ContinueOnError)
 	demo := flags.Bool("demo", false, "使用示例曲库，无音频输出")
 	snapshot := flags.Bool("snapshot", false, "输出一帧界面后退出（配合 --demo）")
+	showVersion := flags.Bool("version", false, "显示版本信息")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
+	if *showVersion {
+		fmt.Println(versionText())
+		return nil
+	}
 	if flags.NArg() > 0 {
-		return errors.New("用法: feiniu-tui [--demo] 或 feiniu-tui login --server URL --user USER")
+		return errors.New("用法: feiniu-tui [--demo] [--version] 或 feiniu-tui login --server URL --user USER")
 	}
 	if *snapshot && !*demo {
 		return errors.New("--snapshot 需要配合 --demo")
+	}
+	var path string
+	var err error
+	if !*demo {
+		path, err = config.Path()
+		if err != nil {
+			return err
+		}
 	}
 	var api *feiniu.Client
 	var engine *player.MPV

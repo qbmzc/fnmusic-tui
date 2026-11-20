@@ -1,0 +1,65 @@
+version: 2
+
+project_name: feiniu-tui
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: feiniu-tui
+    main: ./cmd/feiniu-tui
+    binary: feiniu-tui
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}} -X main.date={{.Date}}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+homebrew_casks:
+  - name: feiniu-tui
+    ids:
+      - default
+    binaries:
+      - feiniu-tui
+    repository:
+      owner: qbmzc
+      name: homebrew-tap
+      branch: main
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Casks
+    homepage: "https://github.com/qbmzc/feiniu-tui"
+    description: "Terminal music player for FeiNiu Music"
+    dependencies:
+      - formula: mpv
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/feiniu-tui"]
+          end
+    skip_upload: auto
