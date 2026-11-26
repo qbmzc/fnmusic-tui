@@ -10,8 +10,18 @@ import (
 )
 
 type ResumePoint struct {
-	Track   feiniu.Track `json:"track"`
-	Seconds float64      `json:"seconds"`
+	Track   feiniu.Track   `json:"track"`
+	Seconds float64        `json:"seconds"`
+	Queue   []feiniu.Track `json:"queue,omitempty"`
+	Source  ResumeSource   `json:"source,omitempty"`
+}
+
+type ResumeSource struct {
+	Library      uint8  `json:"library"`
+	Query        string `json:"query,omitempty"`
+	PlaylistGUID string `json:"playlistGUID,omitempty"`
+	Page         int    `json:"page"`
+	Total        int    `json:"total"`
 }
 
 func (p ResumePoint) Available() bool { return p.Track.GUID != "" && p.Seconds > 0 }

@@ -72,6 +72,10 @@ func TestLyricsFollowPlaybackAfterSeek(t *testing.T) {
 	if len(plain) != 2 || activeLyric(plain, 5) != -1 {
 		t.Fatal("plain lyrics should remain readable without a timeline")
 	}
+	words := parseLyrics("[00:12.069]红[00:12.309]尘[00:12.835]多 [00:13.112]<00:13.400>笑[00:13.649]")
+	if len(words) != 1 || words[0].ms != 12069 || words[0].text != "红尘多 笑" {
+		t.Fatalf("word timestamps should be hidden: %+v", words)
+	}
 }
 
 func TestPlaylistNavigationPreservesPlayback(t *testing.T) {

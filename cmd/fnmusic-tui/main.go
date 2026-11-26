@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
@@ -17,20 +18,10 @@ import (
 )
 
 var (
-	version = "dev"
+	version = "0.1.0-dev"
 	commit  = ""
 	date    = ""
 )
-
-func versionText() string {
-	if commit != "" && date != "" {
-		return fmt.Sprintf("fnmusic-tui %s (%s, %s)", version, commit, date)
-	}
-	if commit != "" {
-		return fmt.Sprintf("fnmusic-tui %s (%s)", version, commit)
-	}
-	return "fnmusic-tui " + version
-}
 
 func main() {
 	if err := run(); err != nil {
@@ -39,18 +30,26 @@ func main() {
 	}
 }
 func run() error {
-	if len(os.Args) > 1 && os.Args[1] == "login" {
+	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "update" {
+		return installUpdate(args[1:])
+	}
+	if len(args) > 0 && args[0] == "login" {
 		path, err := config.Path()
 		if err != nil {
 			return err
 		}
-		return login(path, os.Args[2:])
+		ok, err := login(path, args[1:])
+		if err != nil || !ok {
+			return err
+		}
+		args = nil
 	}
 	flags := flag.NewFlagSet("fnmusic-tui", flag.ContinueOnError)
 	demo := flags.Bool("demo", false, "使用示例曲库，无音频输出")
 	snapshot := flags.Bool("snapshot", false, "输出一帧界面后退出（配合 --demo）")
 	showVersion := flags.Bool("version", false, "显示版本信息")
-	if err := flags.Parse(os.Args[1:]); err != nil {
+	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
@@ -61,7 +60,7 @@ func run() error {
 		return nil
 	}
 	if flags.NArg() > 0 {
-		return errors.New("用法: fnmusic-tui [--demo] [--version] 或 fnmusic-tui login --server URL --user USER")
+		return errors.New("用法: fnmusic-tui [--demo] [--version]、fnmusic-tui login 或 fnmusic-tui update")
 	}
 	if *snapshot && !*demo {
 		return errors.New("--snapshot 需要配合 --demo")
@@ -108,7 +107,15 @@ func run() error {
 		}
 		defer engine.Close()
 	}
-	model := ui.New(api, engine, *demo).WithResume(resume)
+	buildVersion, buildCommit, buildDate := buildVersion()
+	label := buildVersion
+	if buildCommit != "" {
+		label += " " + buildCommit
+	}
+	if strings.Contains(buildVersion, "dev") && len(buildDate) >= 19 {
+		label += " " + buildDate[:19]
+	}
+	model := ui.New(api, engine, *demo).WithResume(resume).WithPlaybackMode(account.PlaybackMode).WithVersion(label, buildVersion)
 	if *snapshot {
 		updated, _ := model.Update(tea.WindowSizeMsg{Width: 110, Height: 30})
 		fmt.Println(updated.View().Content)
@@ -118,6 +125,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if !*demo && result.(ui.Model).PlaybackMode() != account.PlaybackMode {
+		account.PlaybackMode = result.(ui.Model).PlaybackMode()
+		if err := config.Save(path, account); err != nil {
+			return fmt.Errorf("无法保存播放模式: %w", err)
+		}
+	}
 	if point, changed := result.(ui.Model).ResumePoint(); changed {
 		if err := config.SaveResume(path, account, point); err != nil {
 			return fmt.Errorf("无法保存续播记录: %w", err)
@@ -126,46 +139,45 @@ func run() error {
 	return nil
 }
 
-func login(path string, args []string) error {
+func login(path string, args []string) (bool, error) {
 	flags := flag.NewFlagSet("login", flag.ContinueOnError)
 	server := flags.String("server", "", "飞牛服务器地址")
 	user := flags.String("user", "", "用户名")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	c, err := config.Load(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("用法: fnmusic-tui login [--server URL --user USER]")
+		return false, errors.New("用法: fnmusic-tui login [--server URL --user USER]")
 	}
 	if *server == "" && *user == "" {
-		_, err := loginForm(path, c)
-		return err
+		return loginForm(path, c)
 	}
 	if *server == "" || *user == "" {
-		return errors.New("--server 和 --user 需要一起提供")
+		return false, errors.New("--server 和 --user 需要一起提供")
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return errors.New("请在交互终端登录，以隐藏密码输入")
+		return false, errors.New("请在交互终端登录，以隐藏密码输入")
 	}
 	fmt.Fprint(os.Stdout, "密码: ")
 	password, err := term.ReadPassword(int(os.Stdin.Fd()))
 	fmt.Println()
 	if err != nil {
-		return err
+		return false, err
 	}
 	err = saveLogin(context.Background(), path, c, *server, *user, string(password))
 	clear(password)
 	if err != nil {
-		return err
+		return false, err
 	}
-	fmt.Println("登录成功。运行 fnmusic-tui 开始播放。")
-	return nil
+	fmt.Println("登录成功，正在进入播放器…")
+	return true, nil
 }
 
 func loginForm(path string, c config.Config) (bool, error) {

@@ -1,8 +1,12 @@
 package player
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,21 +24,8 @@ func TestRealMPV(t *testing.T) {
 	}
 	defer p.Close()
 	// A silent PCM WAV exercises the real demuxer and IPC without audible output.
-	data := make([]byte, 44+16000*4)
-	copy(data, "RIFF")
-	binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
-	copy(data[8:], "WAVEfmt ")
-	binary.LittleEndian.PutUint32(data[16:], 16)
-	binary.LittleEndian.PutUint16(data[20:], 1)
-	binary.LittleEndian.PutUint16(data[22:], 1)
-	binary.LittleEndian.PutUint32(data[24:], 8000)
-	binary.LittleEndian.PutUint32(data[28:], 16000)
-	binary.LittleEndian.PutUint16(data[32:], 2)
-	binary.LittleEndian.PutUint16(data[34:], 16)
-	copy(data[36:], "data")
-	binary.LittleEndian.PutUint32(data[40:], uint32(len(data)-44))
 	file := filepath.Join(t.TempDir(), "silence.wav")
-	if err := os.WriteFile(file, data, 0600); err != nil {
+	if err := os.WriteFile(file, silentWAV(), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Play(file, nil, 1.5); err != nil {
@@ -81,6 +72,121 @@ func TestRealMPV(t *testing.T) {
 		case <-deadline:
 			t.Fatal("real mpv did not load WAV")
 		}
+	}
+}
+
+func silentWAV() []byte {
+	data := make([]byte, 44+16000*4)
+	copy(data, "RIFF")
+	binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
+	copy(data[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(data[16:], 16)
+	binary.LittleEndian.PutUint16(data[20:], 1)
+	binary.LittleEndian.PutUint16(data[22:], 1)
+	binary.LittleEndian.PutUint32(data[24:], 8000)
+	binary.LittleEndian.PutUint32(data[28:], 16000)
+	binary.LittleEndian.PutUint16(data[32:], 2)
+	binary.LittleEndian.PutUint16(data[34:], 16)
+	copy(data[36:], "data")
+	binary.LittleEndian.PutUint32(data[40:], uint32(len(data)-44))
+	return data
+}
+
+func TestRealMPVCoverAndTrackReplacement(t *testing.T) {
+	if os.Getenv("FEINIU_MPV_TEST") != "1" {
+		t.Skip("requires installed mpv")
+	}
+	engine, err := Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	if err := json.NewEncoder(engine.events).Encode(map[string]any{"command": []any{"observe_property", 10, "track-list"}}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "silence.wav")
+	audio := silentWAV()
+	if err := os.WriteFile(file, audio, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Play(file, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(match func(Event) bool) {
+		t.Helper()
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case event, open := <-engine.Events:
+				if !open {
+					t.Fatal("mpv exited")
+				}
+				if match(event) {
+					return
+				}
+			case <-timer.C:
+				t.Fatal("expected cover track event did not arrive")
+			}
+		}
+	}
+	wait(func(event Event) bool { return event.Event == "file-loaded" })
+	cover := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	cover.Set(0, 0, color.RGBA{R: 80, G: 190, B: 220, A: 255})
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, cover); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SetCover(encoded.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	wait(func(event Event) bool {
+		if event.Name != "track-list" {
+			return false
+		}
+		var tracks []struct {
+			Image    bool   `json:"image"`
+			External bool   `json:"external"`
+			Selected bool   `json:"selected"`
+			Path     string `json:"external-filename"`
+		}
+		if json.Unmarshal(event.Data, &tracks) != nil {
+			return false
+		}
+		for _, track := range tracks {
+			if track.Image && track.External {
+				if track.Selected || track.Path != filepath.Join(engine.dir, "now-playing-cover.img") {
+					t.Fatal("cover must stay external without opening a video window")
+				}
+				return true
+			}
+		}
+		return false
+	})
+	if err := engine.Play(file, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	wait(func(event Event) bool { return event.Event == "file-loaded" })
+	wait(func(event Event) bool {
+		if event.Name != "track-list" {
+			return false
+		}
+		var tracks []struct {
+			Image bool `json:"image"`
+		}
+		if json.Unmarshal(event.Data, &tracks) != nil || len(tracks) == 0 {
+			return false
+		}
+		for _, track := range tracks {
+			if track.Image {
+				t.Fatal("previous cover survived track replacement")
+			}
+		}
+		return true
+	})
+	unchanged, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(unchanged, audio) {
+		t.Fatal("adding a cover modified the audio file")
 	}
 }
 

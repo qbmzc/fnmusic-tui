@@ -9,10 +9,11 @@ import (
 )
 
 type Config struct {
-	Server   string `json:"server"`
-	Username string `json:"username"`
-	Token    string `json:"token"`
-	DeviceID string `json:"deviceId"`
+	Server       string `json:"server"`
+	Username     string `json:"username"`
+	Token        string `json:"token"`
+	DeviceID     string `json:"deviceId"`
+	PlaybackMode int    `json:"playbackMode,omitempty"`
 }
 
 func Path() (string, error) {
@@ -33,6 +34,9 @@ func Load(path string) (Config, error) {
 		return c, err
 	}
 	err = json.Unmarshal(data, &c)
+	if c.PlaybackMode < 0 || c.PlaybackMode > 2 {
+		c.PlaybackMode = 0
+	}
 	return c, err
 }
 

@@ -8,7 +8,7 @@ import (
 
 func TestSessionRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config", "session.json")
-	c := Config{Server: "https://example.test", Token: "test-only"}
+	c := Config{Server: "https://example.test", Token: "test-only", PlaybackMode: 2}
 	if err := c.EnsureDeviceID(); err != nil {
 		t.Fatal(err)
 	}
@@ -30,5 +30,18 @@ func TestSessionRoundTrip(t *testing.T) {
 	info, _ := os.Stat(path)
 	if info.Mode().Perm() != 0600 {
 		t.Fatal("session must be private")
+	}
+}
+
+func TestPlaybackModeCompatibility(t *testing.T) {
+	for _, data := range []string{`{"token":"test"}`, `{"playbackMode":-1}`, `{"playbackMode":3}`} {
+		path := filepath.Join(t.TempDir(), "session.json")
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		account, err := Load(path)
+		if err != nil || account.PlaybackMode != 0 {
+			t.Fatalf("legacy or unknown mode should default to sequential: %+v, %v", account, err)
+		}
 	}
 }

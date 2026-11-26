@@ -158,6 +158,26 @@ func TestPlayTrack51FromOriginalSearch(t *testing.T) {
 	if m.queue[m.current].GUID != "50" || m.cursor != 2 || m.query != "正在浏览的另一项搜索" {
 		t.Fatal("playback must follow the original source without changing the current browser")
 	}
+	m.mode = 2
+	next, command = m.Update(tea.KeyPressMsg{Code: 'n'})
+	m = next.(Model)
+	result = command().(playedMsg)
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	waitForAudio()
+	selected := result.queue[result.index].GUID
+	if selected == "50" {
+		t.Fatal("random playback immediately repeated the current track")
+	}
+	if result.page.number == 2 {
+		if requested := <-requests; requested != "page:2" {
+			t.Fatalf("unexpected random source request: %q", requested)
+		}
+	}
+	if requested := <-requests; requested != "probe:"+selected {
+		t.Fatalf("mpv opened %q instead of random selection %q", requested, selected)
+	}
 }
 
 func silentWAV() []byte {

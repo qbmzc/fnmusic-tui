@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +20,41 @@ type playbackPage struct {
 
 func (p playbackPage) hasNext() bool {
 	return p.number > 0 && p.number*pageSize < p.total
+}
+
+func (m *Model) resumePlayback() tea.Cmd {
+	point := m.resume
+	queue, page, index := []feiniu.Track{point.Track}, playbackPage{}, 0
+	if len(point.Queue) > 0 {
+		queue = point.Queue
+		index = slices.IndexFunc(queue, func(track feiniu.Track) bool { return track.GUID == point.Track.GUID })
+		page = playbackPage{
+			source: trackSource{view: libraryView(point.Source.Library), query: point.Source.Query, playlistGUID: point.Source.PlaylistGUID},
+			number: point.Source.Page, total: point.Source.Total,
+		}
+	}
+	if page.number == 0 && len(queue) == 1 && !m.demo && !m.busy {
+		m.busy = true
+		m.status = "旧续播记录缺少来源，正在全部歌曲中恢复队列…"
+		return func() tea.Msg {
+			ctx := context.Background()
+			for number := 1; ; number++ {
+				result, err := m.api.Tracks(ctx, "", number, pageSize)
+				if err != nil {
+					return playedMsg{err: fmt.Errorf("恢复续播队列失败：%w", err)}
+				}
+				index := slices.IndexFunc(result.List, func(track feiniu.Track) bool { return track.GUID == point.Track.GUID })
+				if index >= 0 {
+					page := playbackPage{source: trackSource{view: allSongs}, number: number, total: int(result.Total)}
+					return m.openTrack(ctx, result.List, page, index, point.Seconds)
+				}
+				if number*pageSize >= int(result.Total) || len(result.List) == 0 {
+					return playedMsg{err: errors.New("全部歌曲中找不到续播歌曲，请从列表重新选择")}
+				}
+			}
+		}
+	}
+	return m.play(queue, page, index, point.Seconds)
 }
 
 func (m *Model) play(queue []feiniu.Track, page playbackPage, index int, startSeconds float64) tea.Cmd {
@@ -55,6 +91,9 @@ func (m *Model) advancePlayback(index int) tea.Cmd {
 	if m.busy || m.demo {
 		return nil
 	}
+	if m.mode == 2 && index == m.current+1 {
+		return m.randomPlayback()
+	}
 	if index >= 0 && index < len(m.queue) {
 		return m.play(m.queue, m.queuePage, index, 0)
 	}
@@ -68,6 +107,39 @@ func (m *Model) advancePlayback(index int) tea.Cmd {
 		return nil
 	}
 
+	target := 0
+	if index < 0 {
+		target = -1
+	}
+	return m.playPage(page, target)
+}
+
+func (m *Model) randomPlayback() tea.Cmd {
+	page := m.queuePage
+	total, current := len(m.queue), m.current
+	if page.number > 0 {
+		total = page.total
+		current += (page.number - 1) * pageSize
+	}
+	if total <= 1 {
+		return m.play(m.queue, page, m.current, 0)
+	}
+	index := rand.IntN(total - 1)
+	if index >= current {
+		index++
+	}
+	if page.number == 0 {
+		return m.play(m.queue, page, index, 0)
+	}
+	number, target := index/pageSize+1, index%pageSize
+	if number == page.number {
+		return m.play(m.queue, page, target, 0)
+	}
+	page.number = number
+	return m.playPage(page, target)
+}
+
+func (m *Model) playPage(page playbackPage, index int) tea.Cmd {
 	m.busy = true
 	m.status = fmt.Sprintf("正在加载第 %d 页歌曲…", page.number)
 	return func() tea.Msg {
@@ -80,11 +152,10 @@ func (m *Model) advancePlayback(index int) tea.Cmd {
 			return playedMsg{err: errors.New("没有更多歌曲")}
 		}
 		page.total = int(result.Total)
-		target := 0
 		if index < 0 {
-			target = len(result.List) - 1
+			index = len(result.List) - 1
 		}
-		return m.openTrack(ctx, result.List, page, target, 0)
+		return m.openTrack(ctx, result.List, page, index, 0)
 	}
 }
 

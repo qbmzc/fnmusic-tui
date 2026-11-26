@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
@@ -51,6 +50,9 @@ type Model struct {
 	lyrics                                   []lyricLine
 	lyricErr                                 error
 	lyricScroll, helpScroll                  int
+	libraryScroll                            int
+	lastClick                                tea.Mouse
+	lastClickAt                              time.Time
 	total, page, cursor, width, height       int
 	query, input, status                     string
 	searching, loading, busy, paused         bool
@@ -61,6 +63,7 @@ type Model struct {
 	recordPlayback                           bool
 	resume                                   config.ResumePoint
 	resumeChanged                            bool
+	buildLabel, version, updateNotice        string
 }
 
 func New(api *feiniu.Client, engine *player.MPV, demo bool) Model {
@@ -81,11 +84,18 @@ func (m Model) ResumePoint() (config.ResumePoint, bool) {
 	return m.resume, m.resumeChanged
 }
 
+func (m Model) WithPlaybackMode(mode int) Model {
+	m.mode = mode
+	return m
+}
+
+func (m Model) PlaybackMode() int { return m.mode }
+
 func (m Model) Init() tea.Cmd {
 	if m.demo {
 		return nil
 	}
-	return tea.Batch(m.fetch(), m.waitEvent(), m.command("set_property", "volume", 70))
+	return tea.Batch(m.fetch(), m.waitEvent(), m.command("set_property", "volume", 70), m.checkUpdate())
 }
 func (m Model) waitEvent() tea.Cmd {
 	return func() tea.Msg { e, ok := <-m.engine.Events; return eventMsg{e, ok} }
@@ -98,7 +108,16 @@ func (m Model) command(args ...any) tea.Cmd {
 }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case updateMsg:
+		if msg.err != nil {
+			m.updateNotice = "更新检查失败，按 U 重试"
+		} else if msg.release != nil {
+			m.updateNotice = "新版 " + msg.release.Version + "：退出后运行 fnmusic-tui update"
+		} else {
+			m.updateNotice = ""
+		}
 	case tea.WindowSizeMsg:
+		m.lastClickAt = time.Time{}
 		m.width = msg.Width
 		m.height = msg.Height
 		if m.showHelp {
@@ -123,6 +142,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.current >= 0 && msg.guid == m.queue[m.current].GUID {
 			m.lyrics, m.lyricErr, m.lyricLoading = msg.lines, msg.err, false
 		}
+	case coverMsg:
+		if msg.err == nil && !m.busy && m.current >= 0 && msg.guid == m.queue[m.current].GUID {
+			return m, func() tea.Msg { return commandMsg{m.engine.SetCover(msg.data)} }
+		}
 	case playedMsg:
 		m.busy = false
 		if msg.err != nil {
@@ -138,7 +161,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = "正在播放"
 		m.lyrics, m.lyricErr, m.lyricLoading, m.lyricScroll = nil, nil, true, 0
 		guid := m.queue[m.current].GUID
-		return m, tea.Batch(m.command("set_property", "pause", false), func() tea.Msg { return m.loadLyrics(guid) })
+		return m, tea.Batch(m.command("set_property", "pause", false), func() tea.Msg { return m.loadLyrics(guid) }, m.loadCover(m.queue[m.current]))
 	case historyMsg:
 		if msg.err != nil {
 			m.status = "播放记录未保存：" + msg.err.Error()
@@ -163,7 +186,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if err := json.Unmarshal(e.Data, &m.position); err == nil && m.current >= 0 && !m.busy {
 					track := m.queue[m.current]
 					if m.position > 0 || m.resume.Track.GUID == track.GUID {
-						m.resume = config.ResumePoint{Track: track, Seconds: m.position}
+						source := m.queuePage.source
+						m.resume = config.ResumePoint{
+							Track: track, Seconds: m.position, Queue: m.queue,
+							Source: config.ResumeSource{Library: uint8(source.view), Query: source.query, PlaylistGUID: source.playlistGUID, Page: m.queuePage.number, Total: m.queuePage.total},
+						}
 						m.resumeChanged = true
 					}
 					if m.position > 0 && m.recordPlayback && !m.paused {
@@ -191,9 +218,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.mode == 1 {
 					next = m.current
 				}
-				if m.mode == 2 {
-					next = rand.IntN(len(m.queue))
-				}
 				if cmd := m.advancePlayback(next); cmd != nil {
 					return m, tea.Batch(cmd, m.waitEvent())
 				}
@@ -208,7 +232,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.searching {
 			m.input += strings.Join(strings.Fields(msg.Content), " ")
 		}
+	case tea.MouseClickMsg:
+		return m.mouseClick(msg.Mouse())
+	case tea.MouseWheelMsg:
+		return m.mouseWheel(msg.Mouse())
 	case tea.KeyPressMsg:
+		m.lastClickAt = time.Time{}
 		key := msg.String()
 		if key == "ctrl+c" {
 			return m, tea.Quit
@@ -217,14 +246,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.searchKey(msg)
 		}
 		switch key {
+		case "U":
+			return m, m.checkUpdate()
 		case "q":
 			return m, tea.Quit
 		case "?":
 			m.showHelp = !m.showHelp
 			m.helpScroll = 0
+			if m.showHelp && m.buildLabel != "" {
+				m.status = "版本：" + m.buildLabel
+			}
 		case "c":
 			if !m.showHelp && m.current < 0 && m.resume.Available() {
-				cmd := m.play([]feiniu.Track{m.resume.Track}, playbackPage{}, 0, m.resume.Seconds)
+				cmd := m.resumePlayback()
 				return m, cmd
 			}
 		case "l":
@@ -329,6 +363,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	m.libraryScroll = m.libraryStart()
 	return m, nil
 }
 func (m Model) searchKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -381,6 +416,9 @@ func (m Model) View() tea.View {
 	selected := lipgloss.NewStyle().Foreground(lipgloss.Color("#b5f3df")).Background(lipgloss.Color("#203c38"))
 	line := muted.Render(strings.Repeat("─", w))
 	head := "▥ fnmusic / tui"
+	if m.buildLabel != "" {
+		head += " · " + m.buildLabel
+	}
 	if m.demo {
 		head += "  [DEMO]"
 	}
@@ -395,24 +433,9 @@ func (m Model) View() tea.View {
 	if m.searching {
 		search = "/ " + m.input + "▏"
 	}
-	bodyHeight := h - 12
-	sideWidth, rightWidth := 0, 0
-	if w >= 105 {
-		sideWidth = 17
-		rightWidth = 27
-	} else if w >= 78 {
-		sideWidth = 17
-	}
-	if m.showHelp {
-		sideWidth, rightWidth = 0, 0
-	} else if m.showLyrics {
-		sideWidth, rightWidth = 0, 0
-		if w >= 90 {
-			rightWidth = 27
-		}
-	}
-	mainWidth := w - sideWidth - rightWidth
-	listWidth := mainWidth - 2
+	layout := m.layout()
+	bodyHeight, sideWidth, rightWidth := layout.bodyHeight, layout.sideWidth, layout.rightWidth
+	mainWidth, listWidth := layout.mainWidth, layout.listWidth
 	var rows []string
 	if m.showHelp {
 		rows = m.helpRows(listWidth, bodyHeight, accent.Render, muted.Render)
@@ -427,7 +450,10 @@ func (m Model) View() tea.View {
 	main := lipgloss.NewStyle().Width(mainWidth).Padding(0, 1).Render(strings.Join(rows, "\n"))
 	panels := []string{}
 	if sideWidth > 0 {
-		nav := []string{"音乐库", "", "1 所有歌曲", "2 我的收藏", "3 我的歌单", "4 最近播放", "", "l 歌词", "f 收藏 / 取消", "/ 搜索", "", "n / p 切歌", "+ / - 音量", "r 播放模式", "? 快捷键"}
+		nav := make([]string, len(navigation))
+		for index, item := range navigation {
+			nav[index] = item.text
+		}
 		if !m.showLyrics {
 			view := m.library
 			if view == playlistSongs {
@@ -458,7 +484,9 @@ func (m Model) View() tea.View {
 		now := []string{"正在播放", "", current}
 		if m.current >= 0 {
 			now = append(now, "", m.queue[m.current].Album.Name, m.queue[m.current].Spec())
-			if m.current+1 < len(m.queue) {
+			if m.mode == 2 {
+				now = append(now, "", "接下来 · 随机选歌")
+			} else if m.current+1 < len(m.queue) {
 				now = append(now, "", "接下来")
 				for i := m.current + 1; i < len(m.queue) && i < m.current+5; i++ {
 					now = append(now, m.queue[i].Title)
@@ -493,7 +521,7 @@ func (m Model) View() tea.View {
 	if m.paused {
 		playState = "Ⅱ"
 	}
-	mode := []string{"顺序播放", "单曲循环", "随机播放"}[m.mode]
+	mode := playbackModes[m.mode]
 	info := cell(playState+" "+current, w-25) + muted.Render(cell(mode+fmt.Sprintf(" VOL %.0f%%", m.volume), 25))
 	barWidth := w - 14
 	filled := 0
@@ -529,13 +557,20 @@ func (m Model) View() tea.View {
 		help = "↑↓ 选择  Enter 打开  1–4 曲库  l 歌词  f 收藏  / 搜索  +/- 音量  ? 快捷键  q 退出"
 	}
 	status := m.status
+	if m.updateNotice != "" {
+		status += " · " + m.updateNotice
+	}
 	if m.current < 0 && !m.busy && m.resume.Available() {
 		status = "c 续播 " + clock(m.resume.Seconds) + " " + m.resume.Track.Title + " · " + status
 	}
 	content := strings.Join([]string{header, line, lipgloss.JoinHorizontal(lipgloss.Top, panels...), line, info, progress, line, muted.Render(help), accent.Render(cell(status, w))}, "\n")
 	v := tea.NewView(content)
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "fnmusic-tui"
+	if m.buildLabel != "" {
+		v.WindowTitle += " " + m.buildLabel
+	}
 	return v
 }
 

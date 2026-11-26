@@ -33,11 +33,13 @@ func (n *Number) UnmarshalJSON(b []byte) error {
 }
 
 type Named struct {
-	Name string `json:"name"`
+	Name    string `json:"name"`
+	CoverID string `json:"coverId"`
 }
 type Track struct {
 	GUID      string  `json:"guid"`
 	Title     string  `json:"title"`
+	CoverID   string  `json:"coverId"`
 	Duration  Number  `json:"duration"`
 	Album     Named   `json:"album"`
 	Artists   []Named `json:"artists"`

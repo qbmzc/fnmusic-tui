@@ -166,6 +166,15 @@ func (p *MPV) Play(address string, headers map[string]string, startSeconds float
 	}
 	return p.Command("loadfile", address, "replace")
 }
+
+func (p *MPV) SetCover(data []byte) error {
+	path := filepath.Join(p.dir, "now-playing-cover.img")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		return err
+	}
+	return p.Command("video-add", path, "auto")
+}
+
 func (p *MPV) Close() {
 	close(p.stop)
 	if p.events != nil {

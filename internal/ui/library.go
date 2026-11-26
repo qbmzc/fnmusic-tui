@@ -92,6 +92,7 @@ func (m Model) libraryTitle() string {
 }
 
 func (m *Model) load() tea.Cmd {
+	m.libraryScroll = 0
 	if m.demo {
 		m.tracks = nil
 		m.playlists = nil
@@ -191,7 +192,7 @@ func (m *Model) applyFavorite(msg favoriteMsg) tea.Cmd {
 
 func (m Model) libraryRows(width, height int, search string, selected, muted, accent func(...string) string) []string {
 	displayRows := max(1, height-4)
-	start := max(0, m.cursor-displayRows+1)
+	start := m.libraryStart()
 	heading := "#   歌曲 / 歌手"
 	end := "  时长"
 	if m.library == playlists {
