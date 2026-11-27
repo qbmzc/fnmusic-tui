@@ -416,8 +416,8 @@ func (m Model) View() tea.View {
 	selected := lipgloss.NewStyle().Foreground(lipgloss.Color("#b5f3df")).Background(lipgloss.Color("#203c38"))
 	line := muted.Render(strings.Repeat("─", w))
 	head := "▥ fnmusic / tui"
-	if m.buildLabel != "" {
-		head += " · " + m.buildLabel
+	if m.version != "" {
+		head += " · " + m.version
 	}
 	if m.demo {
 		head += "  [DEMO]"
@@ -526,9 +526,15 @@ func (m Model) View() tea.View {
 	barWidth := w - 14
 	filled := 0
 	if m.duration > 0 {
-		filled = min(barWidth, int(float64(barWidth)*m.position/m.duration))
+		filled = max(0, min(barWidth-1, int(float64(barWidth-1)*m.position/m.duration)))
 	}
-	progress := clock(m.position) + " " + accent.Render(strings.Repeat("━", max(0, filled))) + muted.Render(strings.Repeat("─", max(0, barWidth-filled))) + " " + clock(m.duration)
+	knob := "●"
+	if m.paused || m.duration <= 0 {
+		knob = "○"
+	}
+	track := lipgloss.NewStyle().Foreground(lipgloss.Color("#64748B"))
+	thumb := lipgloss.NewStyle().Foreground(lipgloss.Color("#D1FAE5"))
+	progress := accent.Render(clock(m.position)) + " " + accent.Render(strings.Repeat("━", filled)) + thumb.Render(knob) + track.Render(strings.Repeat("─", barWidth-filled-1)) + " " + muted.Render(clock(m.duration))
 	var help string
 	switch {
 	case m.showHelp:
@@ -568,8 +574,8 @@ func (m Model) View() tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "fnmusic-tui"
-	if m.buildLabel != "" {
-		v.WindowTitle += " " + m.buildLabel
+	if m.version != "" {
+		v.WindowTitle += " " + m.version
 	}
 	return v
 }

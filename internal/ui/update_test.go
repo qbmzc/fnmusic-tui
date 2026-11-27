@@ -22,9 +22,12 @@ func TestUpdateNoticePreservesPlaybackAndVersion(t *testing.T) {
 		if command != nil || updated.current != 2 || updated.position != 42 || len(updated.queue) != 8 {
 			t.Fatal("update check changed playback")
 		}
-		view := ansi.Strip(updated.View().Content)
-		if !strings.Contains(view, "0.1.0-dev abc1234") {
+		view := updated.View()
+		if !strings.Contains(ansi.Strip(view.Content), "0.1.0-dev") {
 			t.Fatal("version is not visible")
+		}
+		if view.WindowTitle != "fnmusic-tui 0.1.0-dev" {
+			t.Fatalf("window title must only contain the short version: %q", view.WindowTitle)
 		}
 		if message.release != nil && !strings.Contains(updated.updateNotice, "fnmusic-tui update") {
 			t.Fatal("new release should offer the update command")

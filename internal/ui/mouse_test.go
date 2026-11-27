@@ -217,7 +217,7 @@ func TestMouseControlsRealMPV(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	click := mouseOnText(t, model, "00:00 ─")
+	click := mouseOnText(t, model, "00:00")
 	click.X += 6
 	run(click)
 	wait("time-pos", "0")
