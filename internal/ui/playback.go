@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"fnmusic-tui/internal/feiniu"
+	"fnmusic-tui/internal/player"
 )
 
 type playbackPage struct {
@@ -74,6 +75,10 @@ func (m *Model) play(queue []feiniu.Track, page playbackPage, index int, startSe
 
 func (m Model) openTrack(ctx context.Context, queue []feiniu.Track, page playbackPage, index int, startSeconds float64) playedMsg {
 	address, headers, err := m.api.Stream(ctx, queue[index].GUID)
+	if err == nil {
+		track := queue[index]
+		err = m.engine.SetMetadata(player.MediaMetadata{Title: track.Title, Artist: track.Artist(), Album: track.Album.Name})
+	}
 	if err == nil {
 		err = m.engine.Play(address, headers, startSeconds)
 	}

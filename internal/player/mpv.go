@@ -68,12 +68,17 @@ func Start() (*MPV, error) {
 	}
 	p := &MPV{dir: dir, socket: filepath.Join(dir, "ipc"), Events: make(chan Event, 64), done: make(chan error, 1), stop: make(chan struct{})}
 	args := []string{"--idle=yes", "--no-config", "--no-video", "--audio-display=no", "--no-terminal", "--input-ipc-server=" + p.socket}
-	script := filepath.Join(dir, "fnmusic-spectrum.lua")
-	if err := os.WriteFile(script, []byte(spectrumScript), 0600); err != nil {
-		os.RemoveAll(dir)
-		return nil, err
+	for _, item := range []struct{ name, source string }{
+		{"fnmusic-spectrum.lua", spectrumScript},
+		{"fnmusic-metadata.lua", metadataScript},
+	} {
+		script := filepath.Join(dir, item.name)
+		if err := os.WriteFile(script, []byte(item.source), 0600); err != nil {
+			os.RemoveAll(dir)
+			return nil, err
+		}
+		args = append(args, "--script="+script)
 	}
-	args = append(args, "--script="+script)
 	if runtime.GOOS == "darwin" {
 		inputConf := filepath.Join(dir, "input.conf")
 		if err := os.WriteFile(inputConf, []byte(macMediaBindings), 0600); err != nil {
