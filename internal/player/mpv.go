@@ -48,12 +48,13 @@ PAUSEONLY set pause yes
 `
 
 type MPV struct {
-	cmd         *exec.Cmd
-	socket, dir string
-	events      net.Conn
-	Events      chan Event
-	done        chan error
-	stop        chan struct{}
+	cmd             *exec.Cmd
+	socket, dir     string
+	events          net.Conn
+	Events          chan Event
+	done            chan error
+	stop            chan struct{}
+	closeAudioWatch func()
 }
 
 func Start() (*MPV, error) {
@@ -67,6 +68,12 @@ func Start() (*MPV, error) {
 	}
 	p := &MPV{dir: dir, socket: filepath.Join(dir, "ipc"), Events: make(chan Event, 64), done: make(chan error, 1), stop: make(chan struct{})}
 	args := []string{"--idle=yes", "--no-config", "--no-video", "--audio-display=no", "--no-terminal", "--input-ipc-server=" + p.socket}
+	script := filepath.Join(dir, "fnmusic-spectrum.lua")
+	if err := os.WriteFile(script, []byte(spectrumScript), 0600); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	args = append(args, "--script="+script)
 	if runtime.GOOS == "darwin" {
 		inputConf := filepath.Join(dir, "input.conf")
 		if err := os.WriteFile(inputConf, []byte(macMediaBindings), 0600); err != nil {
@@ -117,6 +124,10 @@ func Start() (*MPV, error) {
 			}
 		}
 	}()
+	if err := p.watchAudioOutput(); err != nil {
+		p.Close()
+		return nil, fmt.Errorf("初始化耳机断开监听失败: %w", err)
+	}
 	return p, nil
 }
 
@@ -176,6 +187,9 @@ func (p *MPV) SetCover(data []byte) error {
 }
 
 func (p *MPV) Close() {
+	if p.closeAudioWatch != nil {
+		p.closeAudioWatch()
+	}
 	close(p.stop)
 	if p.events != nil {
 		p.events.Close()

@@ -64,6 +64,8 @@ type Model struct {
 	resume                                   config.ResumePoint
 	resumeChanged                            bool
 	buildLabel, version, updateNotice        string
+	spectrum                                 player.SpectrumFrame
+	spectrumHidden                           bool
 }
 
 func New(api *feiniu.Client, engine *player.MPV, demo bool) Model {
@@ -176,6 +178,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		e := msg.event
+		if e.Event == "client-message" && len(e.Args) == 1 && e.Args[0] == "fnmusic-output-disconnected" {
+			m.paused = true
+			m.status = "耳机或外部音频输出已断开，已暂停；按 Space 继续"
+			return m, m.waitEvent()
+		}
+		if levels, ok := e.Spectrum(); ok {
+			m.spectrum = levels
+			return m, m.waitEvent()
+		}
 		if offset := e.MediaSkip(); offset != 0 {
 			cmd := m.skip(offset)
 			return m, tea.Batch(cmd, m.waitEvent())
@@ -246,6 +257,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.searchKey(msg)
 		}
 		switch key {
+		case "V":
+			m.spectrumHidden = !m.spectrumHidden
+			m.status = "频谱已开启"
+			if m.spectrumHidden {
+				m.status = "频谱已关闭"
+			}
+			return m, m.command("script-message", "fnmusic-spectrum-toggle")
 		case "U":
 			return m, m.checkUpdate()
 		case "q":
@@ -569,7 +587,11 @@ func (m Model) View() tea.View {
 	if m.current < 0 && !m.busy && m.resume.Available() {
 		status = "c 续播 " + clock(m.resume.Seconds) + " " + m.resume.Track.Title + " · " + status
 	}
-	content := strings.Join([]string{header, line, lipgloss.JoinHorizontal(lipgloss.Top, panels...), line, info, progress, line, muted.Render(help), accent.Render(cell(status, w))}, "\n")
+	spectrum := line
+	if layout.spectrumHeight > 0 {
+		spectrum = strings.Join(m.spectrumRows(w, layout.spectrumHeight), "\n")
+	}
+	content := strings.Join([]string{header, line, lipgloss.JoinHorizontal(lipgloss.Top, panels...), line, info, progress, spectrum, muted.Render(help), accent.Render(cell(status, w))}, "\n")
 	v := tea.NewView(content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion

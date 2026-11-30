@@ -20,10 +20,15 @@ type panelLayout struct {
 	bodyHeight, sideWidth, rightWidth int
 	mainWidth, listWidth, mainX       int
 	volumeX                           int
+	spectrumHeight                    int
 }
 
 func (m Model) layout() panelLayout {
 	layout := panelLayout{bodyHeight: m.height - 12}
+	if !m.demo && !m.showHelp && !m.spectrumHidden && m.current >= 0 && m.height >= 22 {
+		layout.spectrumHeight = min(5, (m.height-18)/2)
+		layout.bodyHeight -= layout.spectrumHeight + 1
+	}
 	switch {
 	case m.showHelp:
 	case m.showLyrics:
@@ -42,7 +47,7 @@ func (m Model) layout() panelLayout {
 }
 
 func (m Model) libraryStart() int {
-	return max(0, min(m.libraryScroll, m.cursor), m.cursor-max(1, m.height-16)+1)
+	return max(0, min(m.libraryScroll, m.cursor), m.cursor-max(1, m.layout().bodyHeight-4)+1)
 }
 
 func (m Model) mouseClick(mouse tea.Mouse) (tea.Model, tea.Cmd) {
