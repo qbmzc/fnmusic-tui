@@ -32,7 +32,7 @@ jobs:
         uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
-          args: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN != '' && 'release --clean' || 'release --clean --skip=homebrew_casks' }}
+          args: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN != '' && 'release --clean' || 'release --clean --skip=homebrew' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
