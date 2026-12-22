@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -74,9 +75,16 @@ func (m *Model) play(queue []feiniu.Track, page playbackPage, index int, startSe
 }
 
 func (m Model) openTrack(ctx context.Context, queue []feiniu.Track, page playbackPage, index int, startSeconds float64) playedMsg {
-	address, headers, err := m.api.Stream(ctx, queue[index].GUID)
+	track := queue[index]
+	address, headers, err := m.api.Stream(ctx, track.GUID)
+	if err == nil && track.IsCue {
+		offset, err := m.api.CueOffset(ctx, track)
+		if err != nil {
+			return playedMsg{err: fmt.Errorf("定位 CUE 曲目失败：%w", err)}
+		}
+		address = player.CueSegment(address, offset, time.Duration(track.Duration)*time.Millisecond)
+	}
 	if err == nil {
-		track := queue[index]
 		err = m.engine.SetMetadata(player.MediaMetadata{Title: track.Title, Artist: track.Artist(), Album: track.Album.Name})
 	}
 	if err == nil {

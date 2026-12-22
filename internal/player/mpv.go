@@ -165,6 +165,13 @@ func (p *MPV) Command(args ...any) error {
 		}
 	}
 }
+
+// An mpv EDL gives the segment its own timeline for seeking, resume and EOF.
+// The byte count keeps commas and semicolons in the stream URL literal.
+func CueSegment(address string, offset, duration time.Duration) string {
+	return fmt.Sprintf("edl://%%%d%%%s,%.3f,%.3f", len(address), address, offset.Seconds(), duration.Seconds())
+}
+
 func (p *MPV) Play(address string, headers map[string]string, startSeconds float64) error {
 	start := "none"
 	if startSeconds > 0 {
