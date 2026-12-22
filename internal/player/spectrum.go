@@ -13,6 +13,7 @@ const SpectrumBands = 120
 type SpectrumFrame struct {
 	Levels []float64 `json:"levels"`
 	Peaks  []float64 `json:"peaks"`
+	Upper  float64   `json:"upper,omitempty"`
 }
 
 func (event Event) Spectrum() (SpectrumFrame, bool) {

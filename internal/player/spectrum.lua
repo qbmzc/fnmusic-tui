@@ -7,6 +7,7 @@ local holds = {}
 local bands = 120
 local groupSize = 20
 local groups = bands / groupSize
+local upperFrequency = 12000
 
 local function publish(clear)
     local metadata = {}
@@ -34,7 +35,7 @@ local function publish(clear)
             peaks[index] = math.max(value, peaks[index] - 0.035)
         end
     end
-    mp.commandv("script-message", "fnmusic-spectrum", utils.format_json({levels = levels, peaks = peaks}))
+    mp.commandv("script-message", "fnmusic-spectrum", utils.format_json({levels = levels, peaks = peaks, upper = upperFrequency}))
 end
 
 local function configure()
@@ -52,6 +53,7 @@ local function configure()
         dry[#dry + 1] = "c" .. channel .. "=c" .. channel
     end
     local upper = math.min(12000, rate * 0.45)
+    upperFrequency = upper
     for group = 1, groups do
         local outputs, inputs, graph = "[dry]", "[dry]", {}
         for band = 1, groupSize do
@@ -73,6 +75,7 @@ end
 
 mp.register_event("start-file", function()
     configured = nil
+    upperFrequency = 12000
     publish(true)
 end)
 mp.register_event("file-loaded", configure)

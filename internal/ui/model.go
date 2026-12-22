@@ -65,11 +65,13 @@ type Model struct {
 	resumeChanged                            bool
 	buildLabel, version, updateNotice        string
 	spectrum                                 player.SpectrumFrame
+	spectrumAnim                             spectrumAnim
 	spectrumHidden                           bool
 }
 
 func New(api *feiniu.Client, engine *player.MPV, demo bool) Model {
 	m := Model{api: api, engine: engine, demo: demo, page: 1, current: -1, width: 100, height: 30, volume: 70, status: "正在加载曲库…", loading: !demo}
+	m.spectrumAnim.hover, m.spectrumAnim.rippleAge = -1, -1
 	if demo {
 		m.tracks = DemoTracks()
 		m.total = len(m.tracks)
@@ -120,6 +122,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.WindowSizeMsg:
 		m.lastClickAt = time.Time{}
+		m.spectrumAnim.hover = -1
 		m.width = msg.Width
 		m.height = msg.Height
 		if m.showHelp {
@@ -185,6 +188,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if levels, ok := e.Spectrum(); ok {
 			m.spectrum = levels
+			if cmd := m.receiveSpectrum(); cmd != nil {
+				return m, tea.Batch(m.waitEvent(), cmd)
+			}
 			return m, m.waitEvent()
 		}
 		if offset := e.MediaSkip(); offset != 0 {
@@ -245,10 +251,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseClickMsg:
 		return m.mouseClick(msg.Mouse())
+	case tea.MouseMotionMsg:
+		return m.mouseMotion(msg.Mouse())
 	case tea.MouseWheelMsg:
 		return m.mouseWheel(msg.Mouse())
+	case spectrumTickMsg:
+		if m.advanceSpectrum() {
+			return m, spectrumTick()
+		}
+		m.spectrumAnim.ticking = false
 	case tea.KeyPressMsg:
 		m.lastClickAt = time.Time{}
+		m.spectrumAnim.hover = -1
 		key := msg.String()
 		if key == "ctrl+c" {
 			return m, tea.Quit
@@ -259,6 +273,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "V":
 			m.spectrumHidden = !m.spectrumHidden
+			m.spectrumAnim.hover, m.spectrumAnim.rippleAge = -1, -1
 			m.status = "频谱已开启"
 			if m.spectrumHidden {
 				m.status = "频谱已关闭"
@@ -595,6 +610,9 @@ func (m Model) View() tea.View {
 	v := tea.NewView(content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
+	if layout.spectrumHeight > 0 {
+		v.MouseMode = tea.MouseModeAllMotion
+	}
 	v.WindowTitle = "fnmusic-tui"
 	if m.version != "" {
 		v.WindowTitle += " " + m.version

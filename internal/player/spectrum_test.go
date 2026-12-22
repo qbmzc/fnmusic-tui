@@ -84,6 +84,9 @@ func TestRealMPVSpectrumTracksAudioFrequency(t *testing.T) {
 					if !loaded || !ok {
 						continue
 					}
+					if frame.Upper < 60 || frame.Upper > 12000 {
+						t.Fatalf("unexpected spectrum upper frequency %v", frame.Upper)
+					}
 					last = frame.Levels
 					peak, maximum := 0, 0.0
 					for index, level := range frame.Levels {
