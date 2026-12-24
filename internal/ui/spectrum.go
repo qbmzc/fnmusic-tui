@@ -15,7 +15,8 @@ import (
 )
 
 const (
-	spectrumTickInterval = 50 * time.Millisecond
+	// Matches the 0.075s publish timer in spectrum.lua.
+	spectrumTickInterval = 75 * time.Millisecond
 	spectrumRippleTicks  = 16
 )
 

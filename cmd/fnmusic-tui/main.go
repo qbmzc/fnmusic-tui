@@ -121,7 +121,7 @@ func run() error {
 		fmt.Println(updated.View().Content)
 		return nil
 	}
-	result, err := tea.NewProgram(model).Run()
+	result, err := tea.NewProgram(model, tea.WithFilter(ui.FilterMouseMotion)).Run()
 	if err != nil {
 		return err
 	}

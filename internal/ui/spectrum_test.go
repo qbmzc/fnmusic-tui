@@ -171,6 +171,23 @@ func TestSpectrumHoverAndRippleInteraction(t *testing.T) {
 	}
 }
 
+func TestSpectrumMotionFilterSkipsUnchangedHover(t *testing.T) {
+	model := New(nil, nil, false)
+	model.width, model.height, model.current = 110, 30, 0
+	model.queue = DemoTracks()[:1]
+	chartY := model.layout().bodyHeight + 6
+	if FilterMouseMotion(model, tea.MouseMotionMsg{X: 2, Y: chartY}) == nil {
+		t.Fatal("motion entering spectrum was dropped")
+	}
+	model.spectrumAnim.hover = 0
+	if FilterMouseMotion(model, tea.MouseMotionMsg{X: 2, Y: chartY}) != nil {
+		t.Fatal("motion with unchanged hover was not dropped")
+	}
+	if FilterMouseMotion(model, tea.MouseMotionMsg{X: 0, Y: 0}) == nil {
+		t.Fatal("motion leaving spectrum was dropped")
+	}
+}
+
 func TestSpectrumSmoothsBetweenFrames(t *testing.T) {
 	model := New(nil, nil, false)
 	model.width, model.height, model.current = 110, 30, 0

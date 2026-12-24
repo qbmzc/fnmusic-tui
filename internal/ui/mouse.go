@@ -140,15 +140,33 @@ func (m Model) mouseClick(mouse tea.Mouse) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) mouseMotion(mouse tea.Mouse) (tea.Model, tea.Cmd) {
-	hover := -1
+func FilterMouseMotion(m tea.Model, msg tea.Msg) tea.Msg {
+	model, ok := m.(Model)
+	if !ok {
+		return msg
+	}
+	motion, ok := msg.(tea.MouseMotionMsg)
+	if !ok {
+		return msg
+	}
+	if model.spectrumHoverAt(motion.Mouse()) == model.spectrumAnim.hover {
+		return nil
+	}
+	return msg
+}
+
+func (m Model) spectrumHoverAt(mouse tea.Mouse) int {
 	layout := m.layout()
 	if layout.spectrumHeight > 0 && !m.searching && mouse.Y >= layout.bodyHeight+6 && mouse.Y <= layout.bodyHeight+5+layout.spectrumHeight {
 		if column, ok := m.spectrumColumnAt(mouse.X); ok {
-			hover = column
+			return column
 		}
 	}
-	m.spectrumAnim.hover = hover
+	return -1
+}
+
+func (m Model) mouseMotion(mouse tea.Mouse) (tea.Model, tea.Cmd) {
+	m.spectrumAnim.hover = m.spectrumHoverAt(mouse)
 	return m, nil
 }
 
