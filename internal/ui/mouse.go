@@ -20,15 +20,10 @@ type panelLayout struct {
 	bodyHeight, sideWidth, rightWidth int
 	mainWidth, listWidth, mainX       int
 	volumeX                           int
-	spectrumHeight                    int
 }
 
 func (m Model) layout() panelLayout {
 	layout := panelLayout{bodyHeight: m.height - 12}
-	if !m.demo && !m.showHelp && !m.spectrumHidden && m.current >= 0 && m.height >= 22 {
-		layout.spectrumHeight = min(5, (m.height-18)/2)
-		layout.bodyHeight -= layout.spectrumHeight + 1
-	}
 	switch {
 	case m.showHelp:
 	case m.showLyrics:
@@ -57,17 +52,6 @@ func (m Model) mouseClick(mouse tea.Mouse) (tea.Model, tea.Cmd) {
 	double := mouse.X == m.lastClick.X && mouse.Y == m.lastClick.Y && time.Since(m.lastClickAt) < 400*time.Millisecond
 	m.lastClickAt = time.Time{}
 	layout := m.layout()
-	if layout.spectrumHeight > 0 && mouse.Y >= layout.bodyHeight+6 && mouse.Y <= layout.bodyHeight+5+layout.spectrumHeight {
-		if column, ok := m.spectrumColumnAt(mouse.X); ok {
-			m.spectrumAnim.hover = column
-			m.spectrumAnim.rippleCol, m.spectrumAnim.rippleAge = column, 0
-			if !m.spectrumAnim.ticking {
-				m.spectrumAnim.ticking = true
-				return m, spectrumTick()
-			}
-			return m, nil
-		}
-	}
 	if mouse.Y == layout.bodyHeight+4 && m.current >= 0 && m.duration > 0 {
 		start, width := ansi.StringWidth(clock(m.position))+1, m.width-14
 		if mouse.X >= start && mouse.X < start+width {
@@ -137,36 +121,6 @@ func (m Model) mouseClick(mouse tea.Mouse) (tea.Model, tea.Cmd) {
 		return m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	}
 	m.lastClick, m.lastClickAt = mouse, time.Now()
-	return m, nil
-}
-
-func FilterMouseMotion(m tea.Model, msg tea.Msg) tea.Msg {
-	model, ok := m.(Model)
-	if !ok {
-		return msg
-	}
-	motion, ok := msg.(tea.MouseMotionMsg)
-	if !ok {
-		return msg
-	}
-	if model.spectrumHoverAt(motion.Mouse()) == model.spectrumAnim.hover {
-		return nil
-	}
-	return msg
-}
-
-func (m Model) spectrumHoverAt(mouse tea.Mouse) int {
-	layout := m.layout()
-	if layout.spectrumHeight > 0 && !m.searching && mouse.Y >= layout.bodyHeight+6 && mouse.Y <= layout.bodyHeight+5+layout.spectrumHeight {
-		if column, ok := m.spectrumColumnAt(mouse.X); ok {
-			return column
-		}
-	}
-	return -1
-}
-
-func (m Model) mouseMotion(mouse tea.Mouse) (tea.Model, tea.Cmd) {
-	m.spectrumAnim.hover = m.spectrumHoverAt(mouse)
 	return m, nil
 }
 

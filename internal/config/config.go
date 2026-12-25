@@ -8,12 +8,20 @@ import (
 	"path/filepath"
 )
 
+type VisualMode int
+
+const (
+	Snow VisualMode = iota
+	Off
+)
+
 type Config struct {
-	Server       string `json:"server"`
-	Username     string `json:"username"`
-	Token        string `json:"token"`
-	DeviceID     string `json:"deviceId"`
-	PlaybackMode int    `json:"playbackMode,omitempty"`
+	VisualMode   VisualMode `json:"visualMode,omitempty"`
+	Server       string     `json:"server"`
+	Username     string     `json:"username"`
+	Token        string     `json:"token"`
+	DeviceID     string     `json:"deviceId"`
+	PlaybackMode int        `json:"playbackMode,omitempty"`
 }
 
 func Path() (string, error) {
@@ -36,6 +44,12 @@ func Load(path string) (Config, error) {
 	err = json.Unmarshal(data, &c)
 	if c.PlaybackMode < 0 || c.PlaybackMode > 2 {
 		c.PlaybackMode = 0
+	}
+	if c.VisualMode == 2 {
+		c.VisualMode = Off
+	}
+	if c.VisualMode < Snow || c.VisualMode > Off {
+		c.VisualMode = Snow
 	}
 	return c, err
 }

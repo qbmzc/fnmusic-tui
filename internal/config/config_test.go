@@ -8,7 +8,7 @@ import (
 
 func TestSessionRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config", "session.json")
-	c := Config{Server: "https://example.test", Token: "test-only", PlaybackMode: 2}
+	c := Config{Server: "https://example.test", Token: "test-only", PlaybackMode: 2, VisualMode: Off}
 	if err := c.EnsureDeviceID(); err != nil {
 		t.Fatal(err)
 	}
@@ -34,13 +34,13 @@ func TestSessionRoundTrip(t *testing.T) {
 }
 
 func TestPlaybackModeCompatibility(t *testing.T) {
-	for _, data := range []string{`{"token":"test"}`, `{"playbackMode":-1}`, `{"playbackMode":3}`} {
+	for _, data := range []string{`{"token":"test"}`, `{"playbackMode":-1}`, `{"playbackMode":3,"visualMode":99}`} {
 		path := filepath.Join(t.TempDir(), "session.json")
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
 		account, err := Load(path)
-		if err != nil || account.PlaybackMode != 0 {
+		if err != nil || account.PlaybackMode != 0 || account.VisualMode != Snow {
 			t.Fatalf("legacy or unknown mode should default to sequential: %+v, %v", account, err)
 		}
 	}

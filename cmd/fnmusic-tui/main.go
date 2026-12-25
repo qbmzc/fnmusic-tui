@@ -115,23 +115,25 @@ func run() error {
 	if strings.Contains(buildVersion, "dev") && len(buildDate) >= 19 {
 		label += " " + buildDate[:19]
 	}
-	model := ui.New(api, engine, *demo).WithResume(resume).WithPlaybackMode(account.PlaybackMode).WithVersion(label, buildVersion)
+	model := ui.New(api, engine, *demo).WithVisualMode(account.VisualMode).WithResume(resume).WithPlaybackMode(account.PlaybackMode).WithVersion(label, buildVersion)
 	if *snapshot {
 		updated, _ := model.Update(tea.WindowSizeMsg{Width: 110, Height: 30})
 		fmt.Println(updated.View().Content)
 		return nil
 	}
-	result, err := tea.NewProgram(model, tea.WithFilter(ui.FilterMouseMotion)).Run()
+	result, err := tea.NewProgram(model).Run()
 	if err != nil {
 		return err
 	}
-	if !*demo && result.(ui.Model).PlaybackMode() != account.PlaybackMode {
-		account.PlaybackMode = result.(ui.Model).PlaybackMode()
+	final := result.(ui.Model)
+	if !*demo && (final.PlaybackMode() != account.PlaybackMode || final.VisualMode() != account.VisualMode) {
+		account.VisualMode = final.VisualMode()
+		account.PlaybackMode = final.PlaybackMode()
 		if err := config.Save(path, account); err != nil {
-			return fmt.Errorf("无法保存播放模式: %w", err)
+			return fmt.Errorf("无法保存播放设置: %w", err)
 		}
 	}
-	if point, changed := result.(ui.Model).ResumePoint(); changed {
+	if point, changed := final.ResumePoint(); changed {
 		if err := config.SaveResume(path, account, point); err != nil {
 			return fmt.Errorf("无法保存续播记录: %w", err)
 		}
