@@ -66,6 +66,7 @@ type Model struct {
 	buildLabel, version, updateNotice        string
 	visualMode                               config.VisualMode
 	snowFrame                                int
+	snowIdle                                 bool // no snow tick is pending
 }
 
 func New(api *feiniu.Client, engine *player.MPV, demo bool) Model {
@@ -252,6 +253,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.snowFrame++
 			return m, snowTick()
 		}
+		m.snowIdle = true
 	case tea.KeyPressMsg:
 		m.lastClickAt = time.Time{}
 		key := msg.String()

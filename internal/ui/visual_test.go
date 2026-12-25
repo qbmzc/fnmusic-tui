@@ -21,7 +21,8 @@ func TestVisualModeCycle(t *testing.T) {
 		if m.VisualMode() != want || (cmd != nil) != (want == config.Snow) {
 			t.Fatalf("V did not activate mode %v", want)
 		}
-		_, tick := m.Update(snowTickMsg{})
+		next, tick := m.Update(snowTickMsg{})
+		m = next.(Model)
 		if (tick != nil) != (want == config.Snow) {
 			t.Fatalf("unexpected snow timer for %v", want)
 		}
@@ -48,5 +49,19 @@ func TestSnowPreservesTextAndLayout(t *testing.T) {
 		if m.View().Content == initial {
 			t.Fatal("snow did not move")
 		}
+	}
+}
+
+func TestQuickSnowToggleKeepsOneTimer(t *testing.T) {
+	m := New(nil, nil, true)
+	for _, want := range []config.VisualMode{config.Off, config.Snow} {
+		next, cmd := m.nextVisualMode()
+		m = next.(Model)
+		if m.VisualMode() != want || cmd != nil {
+			t.Fatalf("toggle to %v started a second timer", want)
+		}
+	}
+	if _, tick := m.Update(snowTickMsg{}); tick == nil {
+		t.Fatal("pending tick did not continue the snowfall")
 	}
 }

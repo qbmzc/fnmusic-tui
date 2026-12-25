@@ -14,6 +14,7 @@ import (
 
 func (m Model) WithVisualMode(mode config.VisualMode) Model {
 	m.visualMode = mode
+	m.snowIdle = mode != config.Snow
 	return m
 }
 
@@ -25,6 +26,10 @@ func (m Model) nextVisualMode() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.visualMode, m.status = config.Snow, "飘雪已开启"
+	if !m.snowIdle {
+		return m, nil // The tick from before the quick off/on is still pending.
+	}
+	m.snowIdle = false
 	return m, snowTick()
 }
 

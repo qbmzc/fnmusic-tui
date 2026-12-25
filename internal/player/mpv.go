@@ -67,7 +67,10 @@ func Start() (*MPV, error) {
 		return nil, err
 	}
 	p := &MPV{dir: dir, socket: filepath.Join(dir, "ipc"), Events: make(chan Event, 64), done: make(chan error, 1), stop: make(chan struct{})}
-	args := []string{"--idle=yes", "--no-config", "--no-video", "--audio-display=no", "--no-terminal", "--input-ipc-server=" + p.socket}
+	args := []string{"--idle=yes", "--no-config", "--no-video", "--audio-display=no", "--no-terminal",
+		// mpv otherwise buffers up to 150 MiB ahead, which holds whole lossless tracks in memory.
+		"--demuxer-max-bytes=32MiB", "--demuxer-max-back-bytes=8MiB",
+		"--input-ipc-server=" + p.socket}
 	script := filepath.Join(dir, "fnmusic-metadata.lua")
 	if err := os.WriteFile(script, []byte(metadataScript), 0600); err != nil {
 		os.RemoveAll(dir)
@@ -83,6 +86,8 @@ func Start() (*MPV, error) {
 		args = append(args, "--input-media-keys=yes", "--input-conf="+inputConf)
 	}
 	p.cmd = exec.Command(binary, args...)
+	// glibc otherwise keeps freed cache memory in separate per-thread arenas on each track change.
+	p.cmd.Env = append(os.Environ(), "MALLOC_ARENA_MAX=2")
 	if err := p.cmd.Start(); err != nil {
 		os.RemoveAll(dir)
 		return nil, err
