@@ -52,7 +52,7 @@ fnmusic-tui login
 fnmusic-tui login --server https://nas.example.com --user your-username
 ```
 
-需要服务器的直接访问地址，当前不支持 FN 中继或安全码登录。通过 SSH 运行时，声音由运行程序的远端机器输出。
+需要服务器的直接访问地址，当前不支持 FNID 探测、FN 中继或安全码登录。跨网访问推荐通过 Tailscale 等内网穿透/组网工具，或使用局域网 IP、DDNS 固定地址直连，播放更稳定。通过 SSH 运行时，声音由运行程序的远端机器输出。
 
 ## 功能
 
